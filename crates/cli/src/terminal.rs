@@ -31,11 +31,12 @@ struct Tools {
 
 impl Runner for Tools {
     fn run(&mut self, action: &str, values: &Values) -> Result<String, String> {
-        match (&self.servers, &mut self.library) {
-            (Some(servers), _) if servers.has(action) => servers.run(action, values),
-            (_, Some(library)) => library.run(action, values),
-            _ => Err(format!("nothing executes {action}")),
-        }
+        let served = self.servers.as_ref();
+        let served = served.and_then(|servers| servers.run(action, values));
+        served.unwrap_or_else(|| match &mut self.library {
+            Some(library) => library.run(action, values),
+            None => Err(format!("nothing executes {action}")),
+        })
     }
 }
 
