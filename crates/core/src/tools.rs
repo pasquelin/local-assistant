@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 
 use crate::{
     application::{Action, Application, Operation},
-    approval::{Approval, ApprovalReply, corrected, sorted},
+    approval::{Approval, ApprovalLine, ApprovalReply, corrected, sorted},
     conversation::{Host, Question, Step},
     language::Language,
     memory::Memory,
@@ -115,6 +115,8 @@ pub struct Toolbox {
     pages: Option<(String, Vec<String>)>,
     /// Changes made for the present request: a small model can ask for the same one twice.
     done: HashSet<String>,
+    /// Changes already made that the model was told not to repeat: if it insists, the person decides.
+    told: HashSet<String>,
 }
 
 impl Toolbox {
@@ -138,6 +140,7 @@ impl Toolbox {
             missing: HashSet::new(),
             pages: None,
             done: HashSet::new(),
+            told: HashSet::new(),
         }
     }
 
@@ -151,6 +154,7 @@ impl Toolbox {
     /// A new request of the person: they can ask for the same change again.
     pub fn begin(&mut self, request: &str) {
         self.done.clear();
+        self.told.clear();
         self.memory.learn(request);
     }
 
@@ -549,12 +553,17 @@ impl Toolbox {
         if let Some(invented) = self.memory.invented(&Value::Object(given.clone())) {
             return Err(fill(texts.never_read, &[&invented]).into());
         }
-        if self.done.contains(&asked) {
+        let is_repeated = self.done.contains(&asked);
+        if is_repeated && self.told.insert(asked.clone()) {
             return Err(Problem::Nothing(texts.already_done));
         }
         let mut next = given.clone();
-        if self.asks(&action) {
-            let (lines, fields) = sorted(&given, &action.input, &self.memory, texts.yes_no);
+        if is_repeated || self.asks(&action) {
+            let (mut lines, fields) = sorted(&given, &action.input, &self.memory, texts.yes_no);
+            if is_repeated {
+                let [label, value] = texts.repeated.map(ToString::to_string);
+                lines.insert(0, ApprovalLine { label, value });
+            }
             let danger = action.danger.clone();
             let approval = Approval {
                 id: action.id.clone(),

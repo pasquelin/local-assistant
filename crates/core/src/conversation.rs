@@ -19,6 +19,8 @@ use crate::{
 
 /// Same call or same failure repeated: the model goes round in circles.
 const MOST_REPEATS: usize = 3;
+/// A change can be wanted twice: one more call, after the advice not to repeat it.
+const MOST_CHANGES: usize = 4;
 const MOST_FAILURES: usize = 6;
 /// Length kept of an old tool answer, when the memory is full.
 const SHORT_ANSWER: usize = 400;
@@ -342,7 +344,15 @@ impl Assistant {
                 }
                 Ok(call) => {
                     let call = self.tools.understood(call);
-                    end = watch.start(&call, self.settings.conversation.max_calls);
+                    end = {
+                        let is_change = self.tools.step_of(&call).is_change;
+                        let repeats = if is_change {
+                            MOST_CHANGES
+                        } else {
+                            MOST_REPEATS
+                        };
+                        watch.start(&call, self.settings.conversation.max_calls, repeats)
+                    };
                     if end.is_err() {
                         (call.tool, Err(texts.cut_call.to_string()))
                     } else {
@@ -424,7 +434,7 @@ struct Watch {
 }
 
 impl Watch {
-    fn start(&mut self, call: &Call, most: usize) -> Result<(), AssistantError> {
+    fn start(&mut self, call: &Call, most: usize, repeats: usize) -> Result<(), AssistantError> {
         if self.calls.values().sum::<usize>() >= most {
             return Err(AssistantError::TooLong);
         }
@@ -433,7 +443,7 @@ impl Watch {
             .entry(json!([call.tool, call.values]).to_string())
             .or_default();
         *times += 1;
-        if *times >= MOST_REPEATS {
+        if *times >= repeats {
             return Err(AssistantError::Stuck(call.tool.clone()));
         }
         Ok(())

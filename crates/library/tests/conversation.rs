@@ -426,6 +426,19 @@ fn the_same_change_is_made_once_per_request() {
 }
 
 #[test]
+fn a_change_wanted_twice_shows_a_second_card() {
+    let ten = || extend(json!(10));
+    let mut trial = Trial::new(vec![loans(), ten(), ten(), ten(), Say("Done.")]);
+    trial.ask("Extend the loan by 10 days, two times").unwrap();
+    assert_eq!(trial.desk.library.records("loans")[0]["daysLeft"], 26);
+    let [first, second] = &trial.desk.cards[..] else {
+        panic!("two cards")
+    };
+    assert!(second.lines[0].value.contains("already made"));
+    assert_eq!(second.lines[1..], first.lines);
+}
+
+#[test]
 fn a_memory_that_stays_full_ends_the_request() {
     let mut settings = Settings::default();
     settings.conversation.tool_answer_length = 6_000;

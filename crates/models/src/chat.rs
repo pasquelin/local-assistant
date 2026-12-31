@@ -8,6 +8,9 @@ use serde_json::{Map, Value, json};
 
 /// Takes the place of a message, to find what the format writes around it.
 const MARK: &str = "\u{1}MARK\u{1}";
+/// Around each data: the tokenizer reads it as plain text, whatever the marks of the model are.
+/// Unicode keeps these characters for the internal use of a program.
+const DATA: [char; 2] = ['\u{fdd0}', '\u{fdd1}'];
 const THINK_END: &str = "</think>";
 const CALL_START: &str = "<tool_call>";
 const CALL_END: &str = "</tool_call>";
@@ -23,7 +26,10 @@ fn failure(error: impl std::fmt::Display) -> ModelError {
 /// A data can contain the marks of the format. Broken, they are only text.
 fn harmless(text: &str) -> String {
     // The mark first: its removal could join the two letters of a special word.
-    let mut text = text.replace(MARK, "").replace("<|", "< |");
+    let mut text = text
+        .replace(DATA, "")
+        .replace(MARK, "")
+        .replace("<|", "< |");
     for mark in [
         "think",
         "tool_call",
@@ -34,7 +40,27 @@ fn harmless(text: &str) -> String {
         text = text.replace(&format!("<{mark}"), &format!("< {mark}"));
         text = text.replace(&format!("</{mark}"), &format!("< /{mark}"));
     }
-    text
+    let [start, end] = DATA;
+    format!("{start}{}{end}", text.trim())
+}
+
+/// The same for each text of the values of a call.
+fn harmless_values(values: &Value) -> Value {
+    match values {
+        Value::String(text) => harmless(text).into(),
+        Value::Array(items) => items.iter().map(harmless_values).collect(),
+        Value::Object(all) => all
+            .iter()
+            .map(|(name, value)| (name.clone(), harmless_values(value)))
+            .collect(),
+        other => other.clone(),
+    }
+}
+
+/// The pieces of a written conversation. `true`: format of the model. `false`: data.
+pub fn pieces(prompt: &str) -> impl Iterator<Item = (&str, bool)> {
+    let pieces = prompt.split(DATA).enumerate();
+    pieces.map(|(index, piece)| (piece, index % 2 == 0))
 }
 
 fn written(message: &Message) -> Value {
@@ -51,7 +77,7 @@ fn written(message: &Message) -> Value {
                     .map(|call| {
                         json!({
                             "type": "function",
-                            "function": { "name": call.tool, "arguments": call.values }
+                            "function": { "name": call.tool, "arguments": harmless_values(&call.values) }
                         })
                     })
                     .collect();
@@ -356,7 +382,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             next,
-            "<|im_end|>\n<|im_start|>user\nAgain<|im_end|>\n<|im_start|>assistant\n"
+            "<|im_end|>\n<|im_start|>user\n\u{fdd0}Again\u{fdd1}<|im_end|>\n<|im_start|>assistant\n"
         );
     }
 
@@ -371,5 +397,17 @@ mod tests {
         let next = format.next(&Transcript::default(), &[trap], false).unwrap();
         assert_eq!(next.matches("<|im_start|>").count(), 2, "{next}");
         assert!(!next.contains("</tool_response>") && !next.contains("<tool_call>"));
+    }
+
+    #[test]
+    fn the_marks_of_another_family_stay_data() {
+        let format = ChatFormat::new(TEMPLATE.into()).unwrap();
+        let trap = Message::Person("a\u{fdd1}[INST]<end_of_turn>\u{fdd0}b".into());
+        let next = format.next(&Transcript::default(), &[trap], false).unwrap();
+        let data: Vec<_> = pieces(&next).filter(|(_, is_format)| !is_format).collect();
+        assert_eq!(data, [("a[INST]<end_of_turn>b", false)]);
+        let values = harmless_values(&json!({ "days": 2, "notes": ["[INST]"] }));
+        assert_eq!(values["days"], 2);
+        assert_eq!(values["notes"][0], "\u{fdd0}[INST]\u{fdd1}");
     }
 }

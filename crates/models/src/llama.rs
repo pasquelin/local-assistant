@@ -28,7 +28,7 @@ use local_assistant_core::{
 
 use crate::{
     catalog::{Format, Formats},
-    chat::{ChatFormat, Reading, opens_reasoning},
+    chat::{ChatFormat, Reading, opens_reasoning, pieces},
 };
 
 /// Every layer goes on the graphics processor when there is one.
@@ -295,7 +295,11 @@ impl Writer<'_> {
             self.position = 0;
         }
         let vocab = self.model.vocab();
-        let tokens = vocab.tokenize(job.prompt.as_bytes(), job.is_new, true);
+        let mut tokens = Vec::new();
+        for (piece, is_format) in pieces(&job.prompt) {
+            let is_first = job.is_new && tokens.is_empty();
+            tokens.extend(vocab.tokenize(piece.as_bytes(), is_first, is_format));
+        }
         let size = self.context.n_ctx() as usize;
         let room = job
             .limits

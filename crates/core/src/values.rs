@@ -86,6 +86,13 @@ fn number(text: &str) -> Option<Number> {
         // 1,500 is 1500 or 1.5: only the person knows.
         return None;
     }
+    if let Some((_, part)) = text.split_once('.')
+        && part.len() == 3
+        && part.ends_with('0')
+    {
+        // 1.500 is 1500 for some persons. The model can write 1500 or 1.5: both are clear.
+        return None;
+    }
     text.replace(',', ".")
         .parse::<f64>()
         .ok()
@@ -311,6 +318,10 @@ mod tests {
             (read("1,500"), read("1,500.5"), read("two")),
             (None, None, None)
         );
+        assert_eq!((read("1.500"), read("12.250")), (None, None));
+        for clear in ["1.5", "12.25", "48.856"] {
+            assert_eq!(read(clear).as_deref(), Some(clear));
+        }
     }
 
     #[test]
