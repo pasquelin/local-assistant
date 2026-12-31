@@ -96,9 +96,10 @@ impl Host for Desk {
         }
         self.reply.clone()
     }
-    fn ask(&mut self, question: &Question) -> Option<String> {
-        self.questions.push(question.clone());
-        self.answer.map(ToString::to_string)
+    fn ask(&mut self, questions: &[Question]) -> Option<Vec<Vec<String>>> {
+        self.questions.extend_from_slice(questions);
+        let answer = self.answer?.to_string();
+        Some(vec![vec![answer]; questions.len()])
     }
     fn event(&mut self, event: Event) {
         self.events.push(event);
@@ -426,6 +427,90 @@ fn the_same_change_is_made_once_per_request() {
 }
 
 #[test]
+fn a_change_wanted_twice_shows_a_second_card() {
+    let ten = || extend(json!(10));
+    let mut trial = Trial::new(vec![loans(), ten(), ten(), ten(), Say("Done.")]);
+    trial.ask("Extend the loan by 10 days, two times").unwrap();
+    assert_eq!(trial.desk.library.records("loans")[0]["daysLeft"], 26);
+    let [first, second] = &trial.desk.cards[..] else {
+        panic!("two cards")
+    };
+    assert!(second.lines[0].value.contains("already made"));
+    assert!(second.is_repeated && !first.is_repeated);
+    assert_eq!(second.lines[1..], first.lines);
+}
+
+#[test]
+fn a_full_memory_gives_the_cards_back() {
+    let mut trial = Trial::new(vec![
+        Say("One."),
+        Say("Two."),
+        Say("Three."),
+        Full,
+        Full,
+        Say("Four."),
+    ]);
+    for _ in 0..4 {
+        trial.ask("Which loans are late?").unwrap();
+    }
+    let seen = trial.seen.lock().unwrap();
+    let Some((_, messages)) = seen.last() else {
+        panic!("no message")
+    };
+    let [Message::Person(text)] = &messages[..] else {
+        panic!("only the present request stays")
+    };
+    assert!(text.contains("list_loans (read)"));
+}
+
+#[test]
+fn a_change_wanted_twice_is_recognised_without_grouped_values() {
+    let ten = || {
+        Do(
+            "act",
+            json!({ "action": "extend_loan", "loanId": "l-1", "days": 10 }),
+        )
+    };
+    let mut trial = Trial::new(vec![loans(), ten(), ten(), ten(), Say("Done.")]);
+    trial.ask("Extend the loan by 10 days, two times").unwrap();
+    assert_eq!(trial.desk.cards.len(), 2);
+}
+
+#[test]
+fn a_refused_change_is_not_shown_three_times() {
+    let mut trial = Trial::new(vec![
+        loans(),
+        extend(json!(10)),
+        extend(json!(10)),
+        extend(json!(10)),
+    ]);
+    trial.desk.reply = ApprovalReply::Refused;
+    assert!(matches!(trial.ask("Extend"), Err(AssistantError::Stuck(_))));
+    assert_eq!(trial.desk.cards.len(), 2);
+}
+
+#[test]
+fn a_card_already_read_is_only_named() {
+    let mut trial = Trial::new(vec![Say("One."), Say("Two."), Say("Three.")]);
+    for request in ["Which loans are late?", "Which loans are late?"] {
+        trial.ask(request).unwrap();
+    }
+    trial.assistant.clear().unwrap();
+    trial.ask("Which loans are late?").unwrap();
+    let seen = trial.seen.lock().unwrap();
+    let cards: Vec<_> = seen
+        .iter()
+        .map(|(_, messages)| {
+            let Some(Message::Person(text)) = messages.last() else {
+                panic!("no request")
+            };
+            text.contains("list_loans (read)")
+        })
+        .collect();
+    assert_eq!(cards, [true, false, true]);
+}
+
+#[test]
 fn a_memory_that_stays_full_ends_the_request() {
     let mut settings = Settings::default();
     settings.conversation.tool_answer_length = 6_000;
@@ -459,6 +544,25 @@ fn choices_written_as_a_text_stay_separate() {
         assert_eq!(question.choices, ["yes", "no"]);
     }
     assert_eq!(trial.desk.questions.len(), 2);
+}
+
+#[test]
+fn one_form_carries_several_questions() {
+    let form = json!({
+        "question": "Which book?", "choices": ["Dune", "Emma"], "several": "true",
+        "more": r#"["How many days?", "", null, {}]"#
+    });
+    let mut trial = Trial::new(vec![Do("ask_person", form), Say("Thank you.")]);
+    trial.desk.answer = Some("Dune");
+    trial.ask("Extend a loan").unwrap();
+    let [book, days] = &trial.desk.questions[..] else {
+        panic!("two questions")
+    };
+    assert!(book.is_multiple && !days.is_multiple && days.choices.is_empty());
+    assert_eq!(
+        trial.told(),
+        "Answer of the person: \n- Which book? Dune\n- How many days? Dune"
+    );
 }
 
 #[test]

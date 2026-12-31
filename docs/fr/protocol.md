@@ -64,7 +64,7 @@ const assistant = await LocalAssistant.start({
   application,
   run: (action, values) => library.run(action, values),
   approve: (approval, signal) => showCard(approval, signal), // null refuses
-  ask: (question, signal) => showQuestion(question, signal),
+  ask: (questions, signal) => showForm(questions, signal), // null ferme
   onEvent: event => event.type === 'text' && write(event.text),
 })
 try {
@@ -87,7 +87,7 @@ await assistant.close()
 | `session/prompt`, `session/cancel` | Vers le moteur | Standard |
 | `session/set_config_option` | Vers le moteur | Option `model` : identifiant d'un modèle de conversation |
 | `_local-assistant/run` | Vers l'application | `sessionId`, `action`, `values`. Réponse : `text`, `isError` |
-| `elicitation/create` | Vers l'application | Carte ou question. La carte entière est dans `_meta["local-assistant/approval"]` |
+| `elicitation/create` | Vers l'application | Carte ou formulaire de questions. La carte entière est dans `_meta["local-assistant/approval"]`, les questions dans `_meta["local-assistant/questions"]` |
 | `session/request_permission` | Vers l'application | Accord simple, si l'application n'a annoncé aucun formulaire |
 | `_local-assistant/forgotten` | Vers l'application | `count` : messages retirés car la mémoire était pleine |
 | `_local-assistant/models/list` | Vers le moteur | Réponse : `models`, avec `isPresent` et `isChosen` |

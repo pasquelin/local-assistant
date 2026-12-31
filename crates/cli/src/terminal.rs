@@ -7,7 +7,7 @@ use std::{
 };
 
 use anyhow::{Context, bail};
-use local_assistant_core::{Application, AssistantError, Stop, shown, values::Values};
+use local_assistant_core::{Application, Assistant, AssistantError, Stop, shown, values::Values};
 use local_assistant_library::{Library, application as library};
 use local_assistant_models::ModelCard;
 use rustyline::{DefaultEditor, error::ReadlineError};
@@ -18,8 +18,9 @@ use crate::{
     McpAction, ModelAction, TalkOptions,
     config::{Config, read_json},
     desk::{Runner, Script, Terminal, on_one_line},
-    engine::{self, Chosen},
+    engine::{self, Chosen, Opened},
     mcp::{self, Connected, Server, Servers, servers_in},
+    menu,
 };
 
 /// The actions of the MCP servers, or those of the example library.
@@ -30,11 +31,12 @@ struct Tools {
 
 impl Runner for Tools {
     fn run(&mut self, action: &str, values: &Values) -> Result<String, String> {
-        match (&self.servers, &mut self.library) {
-            (Some(servers), _) if servers.has(action) => servers.run(action, values),
-            (_, Some(library)) => library.run(action, values),
-            _ => Err(format!("nothing executes {action}")),
-        }
+        let served = self.servers.as_ref();
+        let served = served.and_then(|servers| servers.run(action, values));
+        served.unwrap_or_else(|| match &mut self.library {
+            Some(library) => library.run(action, values),
+            None => Err(format!("nothing executes {action}")),
+        })
     }
 }
 
@@ -103,9 +105,17 @@ pub fn talk(config: &Config, options: TalkOptions) -> anyhow::Result<()> {
             sizes.join("\n")
         );
     }
-    let (application, mut tools) = tools(config, options.application.as_deref())?;
+    // The models open while the servers of the person start.
+    let mut opened = Opened::default();
+    let (application, mut tools) = std::thread::scope(|scope| {
+        let models = scope.spawn(|| opened.open(config));
+        let tools = tools(config, options.application.as_deref());
+        let models = models.join();
+        models.unwrap_or_else(|_| bail!("the models stopped"))?;
+        tools
+    })?;
     let name = application.name.clone();
-    let mut assistant = engine::open(config, application)?;
+    let mut assistant = opened.join(config, application)?;
     if options.json {
         let mut script = Script {
             runner: &mut tools,
@@ -120,33 +130,15 @@ pub fn talk(config: &Config, options: TalkOptions) -> anyhow::Result<()> {
         answer?;
         return Ok(());
     }
-    let mut ask = |request: &str| {
-        let stop = Stop::default();
-        let watched = stop.clone();
-        // Ctrl+C stops the request, not the program.
-        let watch = Handle::current().spawn(async move {
-            if tokio::signal::ctrl_c().await.is_ok() {
-                watched.stop();
-            }
-        });
-        let mut desk = Terminal {
-            runner: &mut tools,
-            language: config.language(),
-            stop: stop.clone(),
-        };
-        let answer = assistant.ask(request, &mut desk, &stop);
-        watch.abort();
-        println!();
-        answer
-    };
     if let Some(request) = options.request {
-        ask(&request)?;
+        answer(config, &mut assistant, &mut tools, &request)?;
         return Ok(());
     }
     println!(
-        "{} — Ctrl+C stops a request, Ctrl+D closes.",
+        "{} — /help shows the commands, Ctrl+C stops a request, Ctrl+D closes.",
         on_one_line(&name)
     );
+    let mut model = config.layered.settings.models.conversation.clone();
     let mut editor = DefaultEditor::new()?;
     loop {
         match editor.readline("> ") {
@@ -154,9 +146,15 @@ pub fn talk(config: &Config, options: TalkOptions) -> anyhow::Result<()> {
             Ok(line) => {
                 // Kept in memory only: nothing is written on the computer.
                 editor.add_history_entry(line.as_str())?;
-                match ask(line.trim()) {
-                    Ok(_) | Err(AssistantError::Stopped) => {}
-                    Err(error) => eprintln!("{}", shown(&error.to_string())),
+                let done = match line.trim().strip_prefix('/') {
+                    Some(line) => command(config, &mut assistant, &mut model, line),
+                    None => match answer(config, &mut assistant, &mut tools, line.trim()) {
+                        Ok(_) | Err(AssistantError::Stopped) => Ok(()),
+                        Err(error) => Err(error.into()),
+                    },
+                };
+                if let Err(error) = done {
+                    eprintln!("{}", shown(&format!("{error:#}")));
                 }
             }
             Err(ReadlineError::Interrupted) => {}
@@ -164,6 +162,97 @@ pub fn talk(config: &Config, options: TalkOptions) -> anyhow::Result<()> {
             Err(error) => return Err(error.into()),
         }
     }
+}
+
+/// One request, from its text to its answer.
+fn answer(
+    config: &Config,
+    assistant: &mut Assistant,
+    tools: &mut Tools,
+    request: &str,
+) -> Result<String, AssistantError> {
+    let stop = Stop::default();
+    let watched = stop.clone();
+    // Ctrl+C stops the request, not the program.
+    let watch = Handle::current().spawn(async move {
+        if tokio::signal::ctrl_c().await.is_ok() {
+            watched.stop();
+        }
+    });
+    let mut desk = Terminal {
+        runner: tools,
+        language: config.language(),
+        stop: stop.clone(),
+    };
+    let answer = assistant.ask(request, &mut desk, &stop);
+    watch.abort();
+    println!();
+    answer
+}
+
+const COMMANDS: &str = "/model  changes the conversation model
+/new  erases the conversation
+/settings  shows the settings
+/help  shows this list";
+
+/// A line that starts with `/`. The model never receives it.
+fn command(
+    config: &Config,
+    assistant: &mut Assistant,
+    model: &mut String,
+    line: &str,
+) -> anyhow::Result<()> {
+    let (name, value) = line.split_once(' ').unwrap_or((line, ""));
+    match name {
+        "model" => change_model(config, assistant, model, value.trim()),
+        "new" => {
+            assistant.clear()?;
+            println!("The conversation is erased.");
+            Ok(())
+        }
+        "settings" => settings(config),
+        _ => {
+            println!("{COMMANDS}");
+            Ok(())
+        }
+    }
+}
+
+fn change_model(
+    config: &Config,
+    assistant: &mut Assistant,
+    current: &mut String,
+    wanted: &str,
+) -> anyhow::Result<()> {
+    if config.layered.is_locked("models.conversation") {
+        bail!("the application chose the model: {current}");
+    }
+    let present: Vec<_> = engine::present(config).collect();
+    let is_known = |id: &str| present.iter().any(|model| model.id == id);
+    let wanted = if !wanted.is_empty() {
+        wanted.to_string()
+    } else if menu::is_possible() {
+        let lines: Vec<_> = present.iter().map(|model| described(model)).collect();
+        let help = "Arrows: move · Enter: choose · Escape: keep the present one";
+        match menu::one(current, &lines, help, &Stop::default()) {
+            Some(index) => present[index].id.clone(),
+            None => return Ok(()),
+        }
+    } else {
+        for model in &present {
+            let mark = if model.id == *current { "*" } else { " " };
+            println!("{mark} {}", described(model));
+        }
+        return Ok(());
+    };
+    if !is_known(&wanted) {
+        bail!("{wanted} is not a conversation model of this computer: see local-assistant models");
+    }
+    if wanted != *current || !assistant.is_open() {
+        engine::switch(config, assistant, current, &wanted)?;
+    }
+    println!("{current}");
+    Ok(())
 }
 
 fn described(model: &ModelCard) -> String {

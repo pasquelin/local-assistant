@@ -48,7 +48,7 @@ const start = async () => {
   const send = (channel, value) => {
     if (!window.isDestroyed()) window.webContents.send(channel, value)
   }
-  /** Shows a card or a question, and waits. A closed window or a stop is not a yes. */
+  /** Shows a card or a form of questions, and waits. A closed window or a stop is not a yes. */
   const show = (channel, value, signal) =>
     new Promise(resolve => {
       const end = answer => {
@@ -68,7 +68,7 @@ const start = async () => {
     application,
     run: (action, values) => actions[action](values),
     approve: (approval, signal) => show('approval', approval, signal),
-    ask: (question, signal) => show('question', question, signal),
+    ask: (questions, signal) => show('questions', questions, signal),
     onError: console.error,
     onEvent: event => send('event', event),
     onProgress: progress => send('progress', progress),

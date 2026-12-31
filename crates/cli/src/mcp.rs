@@ -219,10 +219,15 @@ impl Servers {
     }
 
     /// Calls a tool once. After a cut link, a change is never sent again: it may have succeeded.
-    pub fn run(&self, action: &str, values: &Values) -> Result<String, String> {
-        let (server, tool) = self.tools.get(action).ok_or("unknown tool")?;
+    /// `None` for an action that no server gives: something else executes it.
+    pub fn run(&self, action: &str, values: &Values) -> Option<Result<String, String>> {
+        let (server, tool) = self.tools.get(action)?;
+        Some(self.called(server, tool, values))
+    }
+
+    fn called(&self, server: &str, tool: &str, values: &Values) -> Result<String, String> {
         let service = self.running.get(server).ok_or("the server is stopped")?;
-        let request = CallToolRequestParams::new(tool.clone()).with_arguments(values.clone());
+        let request = CallToolRequestParams::new(tool.to_string()).with_arguments(values.clone());
         let answer = self
             .handle
             .block_on(async { timeout(CALL_TIME, service.call_tool(request)).await })

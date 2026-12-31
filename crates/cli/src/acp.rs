@@ -28,7 +28,7 @@ use agent_client_protocol::{
 };
 use local_assistant_core::{
     Application, Approval, ApprovalReply, Assistant, AssistantError, Event, Host, Language,
-    ModelError, Question, Stop, shown,
+    Question, Stop, shown,
     values::{Values, plain},
 };
 use local_assistant_models::{ModelCard, Role};
@@ -39,7 +39,7 @@ use tokio::runtime::Handle;
 use crate::{
     config::Config,
     desk::{card_lines, now, on_one_line},
-    engine::{self, Chosen},
+    engine::{self, Chosen, Opened},
     mcp::{self, Server, Servers},
 };
 
@@ -47,6 +47,8 @@ use crate::{
 const APPLICATION: &str = "local-assistant/application";
 /// Whole approval card, in the `_meta` of the form.
 const APPROVAL: &str = "local-assistant/approval";
+/// The questions, in the `_meta` of their form.
+const QUESTIONS: &str = "local-assistant/questions";
 const MODEL: &str = "model";
 const ANSWER: &str = "answer";
 /// A stop is seen at this rhythm while a card is open.
@@ -156,6 +158,8 @@ struct Session {
 struct Service {
     config: Config,
     session: Mutex<Option<Arc<Session>>>,
+    /// Models without a conversation, ready for the next one.
+    opened: Mutex<Opened>,
     count: AtomicUsize,
     has_forms: AtomicBool,
     downloads: Mutex<HashMap<String, Stop>>,
@@ -236,12 +240,7 @@ impl Service {
 
     /// The conversation models on the computer: the person can change during a session.
     fn options(&self, current: &str) -> Vec<SessionConfigOption> {
-        let models: Vec<_> = self
-            .config
-            .catalog
-            .models()
-            .iter()
-            .filter(|model| model.role == Role::Conversation && self.config.store.is_present(model))
+        let models: Vec<_> = engine::present(&self.config)
             .map(|model| SessionConfigSelectOption::new(model.id.clone(), model.name.clone()))
             .collect();
         vec![SessionConfigOption::select(
@@ -277,21 +276,36 @@ impl Service {
         if !missing.is_empty() {
             return Err(refused(json!({ "missingModels": missing })));
         }
-        // The former conversation frees its memory before the new one opens.
+        let mut opened = lock(&self.opened);
+        // The former conversation ends. Its model stays open, but keeps nothing of it.
         let old = lock(&self.session).take();
         if let Some(old) = old {
             old.stop();
             // Waits for the end of its request.
-            drop(lock(&old.assistant));
+            let talk = lock(&old.assistant).release();
+            if *lock(&old.model) == self.config.layered.settings.models.conversation {
+                opened.talk = talk;
+            }
         }
-        let mut connected =
-            Handle::current().block_on(mcp::connect(servers, self.config.language()));
+        let runtime = Handle::current();
+        let (connected, models) = std::thread::scope(|scope| {
+            let connected =
+                scope.spawn(|| runtime.block_on(mcp::connect(servers, self.config.language())));
+            let models = opened.open(&self.config);
+            (connected.join(), models)
+        });
+        let mut connected = connected.map_err(|_| failure("the MCP servers stopped"))?;
+        models.map_err(failure)?;
         // The card describes the action of the application: the same one must run.
         for action in &application.actions {
             connected.servers.forget(&action.id);
         }
         application.extend(connected.actions);
-        let assistant = engine::open(&self.config, application).map_err(failure)?;
+        let assistant = opened.join(&self.config, application).map_err(|error| {
+            // A model that failed must not serve again.
+            *opened = Opened::default();
+            failure(error)
+        })?;
         let id = SessionId::new(format!(
             "session-{}",
             self.count.fetch_add(1, Ordering::Relaxed)
@@ -364,20 +378,8 @@ impl Service {
         let Ok(mut assistant) = session.assistant.try_lock() else {
             return Err(refused("a request is already in progress"));
         };
-        let mut open = |id: &str| -> anyhow::Result<()> {
-            let model = self.config.catalog.get(id)?;
-            Ok(assistant.switch(|| {
-                engine::open_talk(&self.config, model)
-                    .map_err(|error| ModelError::Other(format!("{error:#}")))
-            })?)
-        };
         let mut current = lock(&session.model);
-        if let Err(error) = open(&id) {
-            // The person keeps an assistant that answers.
-            open(&current).map_err(failure)?;
-            return Err(failure(error));
-        }
-        current.clone_from(&id);
+        engine::switch(&self.config, &mut assistant, &mut current, &id).map_err(failure)?;
         Ok(SetSessionConfigOptionResponse::new(self.options(&id)))
     }
 
@@ -578,8 +580,8 @@ impl Remote<'_> {
 
 impl Host for Remote<'_> {
     fn run(&mut self, action: &str, values: &Values) -> Result<String, String> {
-        if self.session.servers.has(action) {
-            return self.session.servers.run(action, values);
+        if let Some(answer) = self.session.servers.run(action, values) {
+            return answer;
         }
         let request = RunRequest {
             session_id: self.session.id.clone(),
@@ -629,23 +631,39 @@ impl Host for Remote<'_> {
         }
     }
 
-    fn ask(&mut self, question: &Question) -> Option<String> {
+    fn ask(&mut self, questions: &[Question]) -> Option<Vec<Vec<String>>> {
         if !self.has_forms {
             // The model then writes its question as its answer.
             return None;
         }
-        let mut own = json!({ "type": "string", "title": on_one_line(&question.question) });
-        if !question.choices.is_empty() {
-            own["enum"] = json!(question.choices);
-        }
-        let properties = Map::from_iter([(ANSWER.to_string(), own)]);
+        let name = |index: usize| match index {
+            0 => ANSWER.to_string(),
+            _ => format!("{ANSWER}-{}", index + 1),
+        };
+        let properties = questions.iter().enumerate().map(|(index, own)| {
+            let title = on_one_line(&own.question);
+            let mut value = json!({ "type": "string" });
+            if !own.choices.is_empty() {
+                value["enum"] = json!(own.choices);
+            }
+            let property = if own.is_multiple {
+                json!({ "type": "array", "title": title, "items": value })
+            } else {
+                value["title"] = title.into();
+                value
+            };
+            (name(index), property)
+        });
+        let texts: Vec<_> = questions.iter().map(|own| own.question.as_str()).collect();
+        let meta = Map::from_iter([(QUESTIONS.to_string(), json!(questions))]);
         let reply = self
-            .show(question.question.clone(), properties, Map::new())
+            .show(texts.join("\n"), properties.collect(), meta)
             .ok()??;
-        reply
-            .get(ANSWER)
-            .map(plain)
-            .filter(|answer| !answer.trim().is_empty())
+        let answers = (0..questions.len()).map(|index| match reply.get(&name(index)) {
+            Some(Value::Array(own)) => own.iter().map(plain).collect(),
+            own => own.map(plain).into_iter().collect(),
+        });
+        Some(answers.collect())
     }
 
     fn event(&mut self, event: Event) {
@@ -713,6 +731,7 @@ pub async fn serve(config: Config) -> anyhow::Result<()> {
     let server = Arc::new(Service {
         config,
         session: Mutex::default(),
+        opened: Mutex::default(),
         count: AtomicUsize::new(1),
         has_forms: AtomicBool::new(false),
         downloads: Mutex::default(),

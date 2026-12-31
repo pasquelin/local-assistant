@@ -6,6 +6,7 @@ mod config;
 mod desk;
 mod engine;
 mod mcp;
+mod menu;
 mod terminal;
 
 use std::{path::PathBuf, time::Duration};

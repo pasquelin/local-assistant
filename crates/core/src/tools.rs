@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 
 use crate::{
     application::{Action, Application, Operation},
-    approval::{Approval, ApprovalReply, corrected, sorted},
+    approval::{Approval, ApprovalLine, ApprovalReply, corrected, sorted},
     conversation::{Host, Question, Step},
     language::Language,
     memory::Memory,
@@ -18,6 +18,7 @@ use crate::{
 
 const DETAILS_LENGTH: usize = 900;
 const MOST_CHOICES: usize = 6;
+const MOST_QUESTIONS: usize = 4;
 const PASSAGES: usize = 3;
 /// Types read when a name is absent from the first one.
 const MOST_TYPES: usize = 5;
@@ -115,6 +116,21 @@ pub struct Toolbox {
     pages: Option<(String, Vec<String>)>,
     /// Changes made for the present request: a small model can ask for the same one twice.
     done: HashSet<String>,
+    /// Changes already made that the model was told not to repeat: if it insists, the person decides.
+    told: HashSet<String>,
+    /// Actions whose card is still in the memory of the model.
+    cards: HashSet<String>,
+}
+
+/// The tools of the model. Their names depend on the language.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Tool {
+    Find,
+    Search,
+    Documents,
+    Read,
+    Act,
+    Ask,
 }
 
 impl Toolbox {
@@ -138,6 +154,8 @@ impl Toolbox {
             missing: HashSet::new(),
             pages: None,
             done: HashSet::new(),
+            told: HashSet::new(),
+            cards: HashSet::new(),
         }
     }
 
@@ -146,11 +164,13 @@ impl Toolbox {
         self.memory = Memory::default();
         self.missing.clear();
         self.pages = None;
+        self.cards.clear();
     }
 
     /// A new request of the person: they can ask for the same change again.
     pub fn begin(&mut self, request: &str) {
         self.done.clear();
+        self.told.clear();
         self.memory.learn(request);
     }
 
@@ -216,16 +236,20 @@ impl Toolbox {
             call,
             json!([texts.action.name, texts.values.name]),
         ));
-        cards.push(card(
-            &texts.ask,
-            json!({
-                texts.ask_question.name: text(&texts.ask_question),
-                texts.ask_choices.name: {
-                    "type": "array", "items": { "type": "string" }, "description": texts.ask_choices.about
-                },
-            }),
-            json!([texts.ask_question.name]),
-        ));
+        let mut question = json!({
+            texts.ask_question.name: text(&texts.ask_question),
+            texts.ask_choices.name: {
+                "type": "array", "items": { "type": "string" }, "description": texts.ask_choices.about
+            },
+            texts.ask_several.name: { "type": "boolean", "description": texts.ask_several.about },
+        });
+        let required = json!([texts.ask_question.name]);
+        question[texts.ask_more.name] = json!({
+            "type": "array",
+            "description": texts.ask_more.about,
+            "items": { "type": "object", "properties": question, "required": required }
+        });
+        cards.push(card(&texts.ask, question, required));
         cards
     }
 
@@ -253,7 +277,7 @@ impl Toolbox {
         Step {
             tool: call.tool.clone(),
             action: action.map(|action| action.id.clone()),
-            is_change: call.tool == texts.act.name,
+            is_change: self.tool(&call.tool) == Some(Tool::Act),
             title,
             values: call.values.clone(),
         }
@@ -304,13 +328,9 @@ impl Toolbox {
     /// Runs a call. The error is told to the model, which can then correct itself.
     pub fn run(&mut self, call: &Call, host: &mut dyn Host) -> Result<String, Problem> {
         let texts = self.texts();
-        let card = self
-            .cards()
-            .into_iter()
-            .find(|card| card.name == call.tool)
-            .ok_or_else(|| fill(texts.unknown_tool, &[&call.tool]))?;
-        let schema = card.input.as_object().cloned().unwrap_or_default();
-        let mut given = repaired(call.values.clone(), &schema);
+        let (Some(tool), Some(mut given)) = (self.tool(&call.tool), self.given(call)) else {
+            return Err(fill(texts.unknown_tool, &[&call.tool]).into());
+        };
         let mut text = |name: &str| {
             given
                 .remove(name)
@@ -318,58 +338,71 @@ impl Toolbox {
                 .map(values::plain)
                 .unwrap_or_default()
         };
-        match call.tool.as_str() {
-            tool if tool == texts.find.name => {
+        match tool {
+            Tool::Find => {
                 let (label, name) = (text(texts.find_type.name), text(texts.find_name.name));
                 self.find(&label, name.trim(), host)
             }
-            tool if tool == texts.search.name => self.search(&text(texts.search_request.name)),
-            tool if tool == texts.documents.name => {
-                self.passages(&text(texts.documents_question.name))
-            }
-            tool if tool == texts.ask.name => {
-                let question = text(texts.ask_question.name);
-                self.ask(question, given.remove(texts.ask_choices.name), host)
-            }
-            tool => {
-                let id = text(texts.action.name);
-                let page = given
-                    .remove(texts.page.name)
-                    .and_then(|page| page.as_u64())
-                    .unwrap_or(1);
-                let own = given.remove(texts.values.name).unwrap_or_else(|| json!({}));
-                // A small model often forgets to group the values.
-                let own = if own.as_object().is_some_and(Values::is_empty) {
-                    Value::Object(given)
-                } else {
-                    own
-                };
-                let operation = if tool == texts.act.name {
+            Tool::Search => self.search(&text(texts.search_request.name)),
+            Tool::Documents => self.passages(&text(texts.documents_question.name)),
+            Tool::Ask => self.ask(&given, host),
+            Tool::Read | Tool::Act => {
+                let (id, own, page) = self.target(given);
+                let operation = if tool == Tool::Act {
                     Operation::Write
                 } else {
                     Operation::Read
                 };
-                self.call(
-                    &id,
-                    operation,
-                    own,
-                    usize::try_from(page).unwrap_or(1),
-                    host,
-                )
+                let page = usize::try_from(page).unwrap_or(1);
+                self.call(&id, operation, own, page, host)
             }
         }
     }
 
     /// Actions close to a text, as the model reads them.
     pub fn close_actions(&mut self, request: &str) -> Result<String, ModelError> {
-        let found = self.actions.find(request, self.shown)?;
+        let found = self.found(request)?;
         let cards: Vec<_> = found
-            .indexes
             .iter()
-            .filter_map(|index| self.application.actions.get(*index))
             .map(|action| self.shown_action(action))
             .collect();
         Ok(cards.join("\n\n"))
+    }
+
+    fn found(&mut self, request: &str) -> Result<Vec<Action>, ModelError> {
+        let found = self.actions.find(request, self.shown)?;
+        let actions = &self.application.actions;
+        Ok(found
+            .indexes
+            .iter()
+            .filter_map(|index| actions.get(*index).cloned())
+            .collect())
+    }
+
+    /// The same for a new request, twice: a card that the model still has is only named, then in full.
+    pub fn new_actions(&mut self, request: &str) -> Result<[String; 2], ModelError> {
+        let found = self.found(request)?;
+        let card = |action| self.shown_action(action);
+        let whole: Vec<_> = found.iter().map(card).collect();
+        let (new, known): (Vec<_>, Vec<_>) = found
+            .iter()
+            .partition(|action| !self.cards.contains(&action.id));
+        let mut parts: Vec<_> = new.into_iter().map(card).collect();
+        if !known.is_empty() {
+            let names: Vec<_> = known.iter().map(|action| action.id.as_str()).collect();
+            parts.push(format!(
+                "{} {}",
+                self.texts().known_actions,
+                names.join(", ")
+            ));
+        }
+        self.cards.extend(found.into_iter().map(|action| action.id));
+        Ok([parts.join("\n\n"), whole.join("\n\n")])
+    }
+
+    /// The memory of the model was cut: it can have lost the cards.
+    pub fn forget_cards(&mut self) {
+        self.cards.clear();
     }
 
     fn search(&mut self, request: &str) -> Result<String, Problem> {
@@ -513,6 +546,52 @@ impl Toolbox {
         format!("{id} {values}")
     }
 
+    /// The present request already made this change.
+    pub fn is_done(&self, call: &Call) -> bool {
+        let target = self.given(call).map(|given| self.target(given));
+        target.is_some_and(|(id, own, _)| self.done.contains(&self.key_of(&id, &own)))
+    }
+
+    fn tool(&self, name: &str) -> Option<Tool> {
+        let texts = self.texts();
+        [
+            (&texts.find, Tool::Find),
+            (&texts.search, Tool::Search),
+            (&texts.documents, Tool::Documents),
+            (&texts.read, Tool::Read),
+            (&texts.act, Tool::Act),
+            (&texts.ask, Tool::Ask),
+        ]
+        .into_iter()
+        .find_map(|(own, tool)| (own.name == name).then_some(tool))
+    }
+
+    /// The values of a call, in the types of its tool. `None` for an unknown tool.
+    fn given(&self, call: &Call) -> Option<Values> {
+        let mut cards = self.cards().into_iter();
+        let card = cards.find(|card| card.name == call.tool)?;
+        let schema = card.input.as_object().cloned().unwrap_or_default();
+        Some(repaired(call.values.clone(), &schema))
+    }
+
+    /// The action that a call wants, its values, and the page.
+    fn target(&self, given: Values) -> (String, Value, u64) {
+        let texts = self.texts();
+        let mut given = given;
+        let id = given.remove(texts.action.name);
+        let page = given.remove(texts.page.name);
+        let own = given.remove(texts.values.name);
+        // A small model often forgets to group the values.
+        let own = own
+            .filter(|own| !own.as_object().is_some_and(Values::is_empty))
+            .unwrap_or(Value::Object(given));
+        (
+            id.as_ref().map(values::plain).unwrap_or_default(),
+            own,
+            page.and_then(|page| page.as_u64()).unwrap_or(1),
+        )
+    }
+
     /// A danger always asks: no setting can remove this approval.
     fn asks(&self, action: &Action) -> bool {
         let consent = match action.operation {
@@ -549,12 +628,17 @@ impl Toolbox {
         if let Some(invented) = self.memory.invented(&Value::Object(given.clone())) {
             return Err(fill(texts.never_read, &[&invented]).into());
         }
-        if self.done.contains(&asked) {
+        let is_repeated = self.done.contains(&asked);
+        if is_repeated && self.told.insert(asked.clone()) {
             return Err(Problem::Nothing(texts.already_done));
         }
         let mut next = given.clone();
-        if self.asks(&action) {
-            let (lines, fields) = sorted(&given, &action.input, &self.memory, texts.yes_no);
+        if is_repeated || self.asks(&action) {
+            let (mut lines, fields) = sorted(&given, &action.input, &self.memory, texts.yes_no);
+            if is_repeated {
+                let [label, value] = texts.repeated.map(ToString::to_string);
+                lines.insert(0, ApprovalLine { label, value });
+            }
             let danger = action.danger.clone();
             let approval = Approval {
                 id: action.id.clone(),
@@ -562,6 +646,7 @@ impl Toolbox {
                     .application
                     .purpose_of(self.language, &action)
                     .to_string(),
+                is_repeated,
                 is_final: danger.as_ref().is_some_and(|danger| danger.is_final),
                 effect: danger.map(|danger| danger.effect).unwrap_or_default(),
                 lines,
@@ -619,18 +704,58 @@ impl Toolbox {
         )
     }
 
-    fn ask(
-        &mut self,
-        question: String,
-        choices: Option<Value>,
-        host: &mut dyn Host,
-    ) -> Result<String, Problem> {
+    fn ask(&mut self, given: &Values, host: &mut dyn Host) -> Result<String, Problem> {
         let texts = self.texts();
-        let question = question.trim().to_string();
+        let mut questions = vec![self.question(given)?];
+        let more = match given.get(texts.ask_more.name) {
+            Some(Value::Array(more)) => &more[..],
+            None => &[],
+            Some(only) => std::slice::from_ref(only),
+        };
+        let is_empty = |own: &&Value| match own {
+            Value::Object(own) => own.is_empty(),
+            own => own.is_null() || values::plain(own).trim().is_empty(),
+        };
+        for own in more.iter().filter(|own| !is_empty(own)) {
+            // A small model often writes only the text of the question.
+            let simple = || Values::from_iter([(texts.ask_question.name.into(), own.clone())]);
+            questions.push(self.question(&own.as_object().cloned().unwrap_or_else(simple))?);
+        }
+        if questions.len() > MOST_QUESTIONS {
+            let most = MOST_QUESTIONS.to_string();
+            return Err(fill(texts.too_many_questions, &[&most]).into());
+        }
+        let answers = host.ask(&questions).unwrap_or_default();
+        if answers.iter().all(Vec::is_empty) {
+            return Ok(texts.no_reply.to_string());
+        }
+        answers
+            .iter()
+            .flatten()
+            .for_each(|answer| self.memory.learn(answer));
+        let answers: Vec<_> = answers.iter().map(|own| own.join(", ")).collect();
+        if let [only] = &answers[..] {
+            return Ok(fill(texts.reply, &[only]));
+        }
+        let lines: Vec<_> = questions
+            .iter()
+            .zip(&answers)
+            .map(|(asked, answer)| {
+                let answer = if answer.is_empty() { "—" } else { answer };
+                format!("- {} {answer}", asked.question)
+            })
+            .collect();
+        Ok(fill(texts.reply, &[&format!("\n{}", lines.join("\n"))]))
+    }
+
+    fn question(&self, given: &Values) -> Result<Question, Problem> {
+        let texts = self.texts();
+        let text = |name: &str| given.get(name).map(values::plain).unwrap_or_default();
+        let question = text(texts.ask_question.name).trim().to_string();
         if question.is_empty() {
             return Err(texts.empty_question.to_string().into());
         }
-        let given: Vec<String> = match choices {
+        let given: Vec<String> = match given.get(texts.ask_choices.name) {
             Some(Value::Array(items)) => items.iter().map(values::plain).collect(),
             Some(Value::String(text)) => text.split('|').map(ToString::to_string).collect(),
             _ => Vec::new(),
@@ -655,12 +780,11 @@ impl Toolbox {
         {
             return Err(fill(texts.absent, &[absent, &self.application.name]).into());
         }
-        Ok(match host.ask(&Question { question, choices }) {
-            None => texts.no_reply.to_string(),
-            Some(answer) => {
-                self.memory.learn(&answer);
-                fill(texts.reply, &[&answer])
-            }
+        let is_multiple = text(texts.ask_several.name) == "true" && choices.len() > 1;
+        Ok(Question {
+            question,
+            choices,
+            is_multiple,
         })
     }
 }

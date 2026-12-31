@@ -1,0 +1,3 @@
+# The oldest macOS of the program. Without it, llama.cpp is built for the macOS of the machine only.
+[env]
+MACOSX_DEPLOYMENT_TARGET = "13.3"

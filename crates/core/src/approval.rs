@@ -36,6 +36,8 @@ pub struct Approval {
     pub effect: String,
     /// Nothing can undo the action.
     pub is_final: bool,
+    /// This change is already made once for the same request: only a person can want it again.
+    pub is_repeated: bool,
     pub lines: Vec<ApprovalLine>,
     pub fields: Vec<ApprovalField>,
 }

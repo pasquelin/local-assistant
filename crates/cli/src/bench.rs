@@ -59,12 +59,13 @@ impl Host for Person<'_> {
         ApprovalReply::Granted(Values::new())
     }
 
-    fn ask(&mut self, question: &Question) -> Option<String> {
-        self.log.push(format!(
-            "question: {} {:?}",
-            question.question, question.choices
-        ));
-        self.case.answer.clone()
+    fn ask(&mut self, questions: &[Question]) -> Option<Vec<Vec<String>>> {
+        for own in questions {
+            let line = format!("question: {} {:?}", own.question, own.choices);
+            self.log.push(line);
+        }
+        let answer = self.case.answer.clone()?;
+        Some(vec![vec![answer]; questions.len()])
     }
 
     fn event(&mut self, event: Event) {

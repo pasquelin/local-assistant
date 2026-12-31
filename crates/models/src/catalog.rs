@@ -62,6 +62,14 @@ pub struct ModelCard {
     pub formats: Formats,
 }
 
+impl ModelCard {
+    /// Another file or another format gives other vectors.
+    pub fn vectors_key(&self) -> serde_json::Result<String> {
+        let formats = serde_json::to_string(&self.formats)?;
+        Ok(format!("{} {formats}", self.sha256))
+    }
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum CatalogError {
     #[error("the list of models cannot be read: {0}")]
