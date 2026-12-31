@@ -6,7 +6,9 @@ Le terminal essaie l'assistant sans application. Il emploie le même moteur.
 
 ## Installer
 
-Aucun programme prêt n'existe encore : construis-le. Il faut [Rust](https://rustup.rs), CMake et un compilateur C++.
+Chaque [version](https://github.com/pasquelin/local-assistant/releases) donne le programme pour macOS avec une puce Apple, le SDK TypeScript, et leurs empreintes SHA-256 dans `SHA256SUMS`. Le programme n'a pas de signature Apple : une application qui le livre le signe avec son propre certificat.
+
+Pour le construire, il faut [Rust](https://rustup.rs), CMake et un compilateur C++.
 
 ```bash
 cargo build --release

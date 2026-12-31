@@ -18,7 +18,7 @@
 
 ---
 
-> **État : première version, sur macOS avec une puce Apple.** Le moteur, le terminal, le SDK TypeScript et l'exemple Electron fonctionnent. Aucun programme prêt n'existe : [construis-le](docs/fr/terminal.md#installer). Les modèles en ligne, Windows et Linux viennent plus tard.
+> **État : première version, sur macOS avec une puce Apple.** Le moteur, le terminal, le SDK TypeScript et l'exemple Electron fonctionnent. [Prends le programme ou construis-le](docs/fr/terminal.md#installer). Les modèles en ligne, Windows et Linux viennent plus tard.
 
 ## Ce qu'il fait
 
