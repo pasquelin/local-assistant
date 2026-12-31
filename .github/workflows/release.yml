@@ -36,6 +36,7 @@ jobs:
           mkdir -p out program
           cp target/release/local-assistant LICENSE program/
           node scripts/licences.mjs > program/LICENCES.md
+          cp "$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html" program/LICENCES-rust.html
           program/local-assistant --version
           tar -czf "out/local-assistant-$TAG-macos-arm64.tar.gz" -C program .
           cp LICENSE sdk/typescript/
