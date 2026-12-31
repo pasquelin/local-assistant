@@ -67,4 +67,15 @@ Code : [`lora.rs`](https://github.com/pasquelin/local-assistant/blob/511ed4bdd3e
 - Les deux échecs : « Who has Dune at the moment? » et « Marie Durand ne veut plus Germinal, enlève-la de la liste ».
 - Avec le modèle de classement, les jeux de réglage n'ont pas donné de meilleure justesse, et chaque réponse a pris 1,4 à 2 s de plus. Ce modèle reste facultatif.
 
+### Après les premières améliorations
+
+Les modèles restent ouverts entre deux conversations, et les règles et les cartes connues ne sont pas relues. Même ordinateur occupé, jeux de réglage seulement.
+
+| Jeu | Justes | Premier texte | Réponse complète |
+|---|---|---|---|
+| Réglage, français | 21 sur 22 | 5,3 s | 6,0 s |
+| Réglage, anglais | 22 sur 22 | 6,5 s | 6,9 s |
+
+Une demande française réussit ou échoue d'une mesure à l'autre : « Ajoute deux exemplaires de Persuasion de Jane Austen ».
+
 Pour mesurer de nouveau : `local-assistant bench tuning-fr --details`.
