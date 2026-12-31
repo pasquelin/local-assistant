@@ -13,6 +13,10 @@
 - **Banc de choix** : une demande et ses actions justes. Il mesure si l'assistant prend la bonne.
 - **Banc de conversation** : un scénario complet sur l'application d'exemple. Il mesure le résultat, les questions et les accords.
 
+Les tests du code emploient un **faux modèle** : il donne des réponses écrites à l'avance, erreurs comprises. Des échanges enregistrés, sans aucun secret, remplacent les services en ligne.
+
+Ces cas ont toujours un test : un appel coupé avant sa fin, un appel répété, une réponse vide, une demande arrêtée pendant un accord, et un début de conversation qui ne change pas.
+
 ## Jeux d'essai
 
 | Emploi | But |

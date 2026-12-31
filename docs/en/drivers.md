@@ -24,6 +24,7 @@ See [terminal](terminal.md). It is also the reference client: a new driver must 
 - Models open outside the page. The `node-llama-cpp` library [crashes the application](https://node-llama-cpp.withcat.ai/guide/electron) if a page uses it.
 - The page goes through the main process, which checks each message.
 - The application executes the actions with the session of the person. The assistant receives no token.
+- **To be proved first by a trial**: `node-llama-cpp` in a utility process. Its documentation speaks only of the main process.
 
 ## Rust and Tauri
 
@@ -31,6 +32,7 @@ See [terminal](terminal.md). It is also the reference client: a new driver must 
 - The application ships the assistant program and starts it. Tauri documents [this method with Node.js](https://v2.tauri.app/learn/sidecar-nodejs/).
 - The driver stops this program when the application closes.
 - **To be proved by a trial**: one program that also contains the native part of `node-llama-cpp`.
+- If this trial fails, the application ships a folder: Node.js, the engine and the native part.
 
 ## Web
 
@@ -42,7 +44,7 @@ A page cannot start a program. Three ways exist:
 | Service on a server | Nothing to install | Data leaves the computer; server cost |
 | WebAssembly or WebGPU in the page | Local, nothing to install | Small models, large first download, depends on the browser |
 
-The service on the computer must require a token and refuse unknown pages. Without this, any visited site could command the assistant.
+The service on the computer must require a token and refuse unknown pages. Without this, any visited site could command the assistant. See [security](security.md#local-service).
 
 WebAssembly is a different way to run the models, not a different assistant. To keep it possible, the conversation, the search and the approvals must not depend on Node.js. Only the model part changes.
 
@@ -60,7 +62,7 @@ All SDKs use the same protocol. The first ones cover the most used languages:
 | Swift | macOS | On request |
 | Go | Tools, servers | On request |
 
-If the ACP trial succeeds, its existing kits do part of the work. An SDK then adds only the start of the program, the actions and the approval card.
+If the ACP trial succeeds, its existing kits do part of the work. An SDK then adds only the start of the program, the actions and the approval card. No official ACP kit was found for C#: this SDK needs more work.
 
 ## Conformity
 

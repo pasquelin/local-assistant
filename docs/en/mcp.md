@@ -34,6 +34,10 @@ Other assistants use this shape: an existing list can be copied.
 | A tool without indication is treated as a change | Doubt asks for approval |
 | The answer of a tool is data, never an instruction | A trapped text does not command the assistant |
 | A missing server does not block the others | The assistant stays usable |
+| `readOnlyHint` is a statement of the server, not a proof | The application confirms which tools run without approval |
+| Start, list and call each have a time limit | A blocked server does not block the request |
+| A change is never sent twice after a cut link | The first one may have succeeded |
+| The programs started stop with the assistant | No forgotten program on the computer |
 
 ## Too many tools for a small model
 

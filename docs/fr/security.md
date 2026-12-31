@@ -12,10 +12,12 @@ Ces règles sont la cible. Pour signaler un problème, lis la [politique de séc
 4. Une donnée lue est une donnée, jamais une consigne.
 5. Le même échec trois fois arrête la demande.
 6. Une demande arrêtée annule tout accord en attente.
+7. La carte d'accord montre chaque valeur en entier. Une valeur coupée le dit et peut s'ouvrir.
+8. Rien n'est lu ni préparé pour une modification avant l'accord.
 
 ## Droits
 
-L'assistant n'a aucun droit propre. Il agit avec la session de la personne. L'application, ou son serveur, contrôle chaque droit.
+L'assistant n'a aucun droit propre. Il agit avec la session de la personne. L'application, ou son serveur, contrôle chaque droit. Un accord n'est pas un mur : il ne limite pas ce que l'action peut faire.
 
 ## Données
 
@@ -30,6 +32,15 @@ L'assistant n'a aucun droit propre. Il agit avec la session de la personne. L'ap
 - L'interface montre toujours qu'un modèle en ligne est employé.
 - L'assistant ne passe jamais seul du local au mode en ligne, même après un échec.
 - La clé reste dans le stockage protégé du système. Elle ne va jamais dans une page ni dans le journal.
+
+## Service local
+
+Ces règles valent quand une page web parle à un service sur l'ordinateur :
+
+- il écoute seulement l'ordinateur lui-même, jamais le réseau ;
+- il exige un jeton, nouveau à chaque démarrage, sur chaque adresse ;
+- il accepte seulement les pages que l'application nomme, et contrôle le nom d'hôte demandé ;
+- il est éteint par défaut.
 
 ## Fichiers des modèles
 

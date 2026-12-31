@@ -93,6 +93,19 @@ The open [Agent Client Protocol](https://agentclientprotocol.com) (ACP) already 
 | Ask for approval | Yes, with proposed answers |
 | Give MCP servers to the session | Yes |
 | Ask a question with a form | Yes, if the client announces it |
-| Correct a value in the approval card | To be proved by a trial |
+| Correct a value in the approval card | With a [form](https://agentclientprotocol.com/protocol/v1/elicitation), if the client announces it; to be proved by a trial |
 | Link by standard input and output | Yes |
 | Remote link (HTTP, WebSocket) | [Proposal](https://agentclientprotocol.com/rfds/streamable-http-websocket-transport), not final |
+
+- An ACP approval returns only the chosen answer, never a corrected value. The form fills this gap.
+- A client without forms shows a simple approval: the person accepts or refuses.
+- The engine uses version 1 of ACP. Only the protocol part knows it, so that a new version changes one place.
+
+## Rules of the conversation loop
+
+1. The start of the conversation (instructions, tools) does not change during a session. The model then reads only what is new.
+2. A tool call is checked with the schema of the action. A simple error of form is repaired; the rest goes back to the model.
+3. A call that was cut before its end is never executed.
+4. The request stops after too many calls, repeated identical calls, repeated failures or empty answers.
+5. A long tool answer is cut, and the model is told. The rest stays readable on request.
+6. When the memory of the conversation is full, the person is told what was removed.

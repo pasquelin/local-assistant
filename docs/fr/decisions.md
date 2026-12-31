@@ -16,7 +16,7 @@
 | Modifications | Après accord |
 | Interface | Fournie par chaque application |
 | Cibles | Terminal, Electron, Rust ; page web si possible |
-| Protocole | ACP, si un essai court réussit |
+| Protocole | ACP version 1, si un essai court réussit |
 | Page web | Service sur l'ordinateur d'abord, puis un essai de WebAssembly |
 | SDK | TypeScript, Rust, Python, C#, puis Java et Kotlin |
 | Serveurs MCP | L'application donne la liste ; elle peut permettre à la personne d'en ajouter |
@@ -37,7 +37,8 @@ Chaque ligne donne une recommandation. Aucune n'est encore acceptée.
 ## Risques à lever par un essai
 
 1. Un seul programme avec Node.js et la partie native de `node-llama-cpp`, sur macOS et Windows.
-2. Une carte d'accord avec des valeurs corrigeables, à travers ACP.
+2. Une carte d'accord avec des valeurs corrigeables, par un formulaire ACP.
 3. La qualité en anglais : aucune mesure n'existe.
 4. La mémoire employée quand deux applications ouvrent chacune leur assistant.
 5. La qualité et la vitesse d'un petit modèle dans une page, avec WebAssembly ou WebGPU.
+6. `node-llama-cpp` dans un processus utilitaire d'Electron. Cet essai vient en premier.

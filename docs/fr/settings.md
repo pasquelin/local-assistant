@@ -13,7 +13,7 @@ Du plus faible au plus fort :
 3. les réglages de la personne, sur son ordinateur ;
 4. les options d'une commande du terminal.
 
-Une application peut **verrouiller** un réglage. La personne ne peut alors pas le changer.
+Une application peut **verrouiller** un réglage. La personne ne peut alors pas le changer, et voit qui l'a verrouillé.
 
 ## Modèles
 
@@ -48,9 +48,11 @@ Les modèles de sens et de relecture restent locaux.
 | `language` | Langue du système, sinon anglais | Langue des règles, des outils et des réponses |
 | `conversation.reasoningTokens` | 300 | Réflexion permise ; 0 la supprime |
 | `conversation.contextTokens` | 16 384 | Mémoire de la conversation |
-| `conversation.turnTokens` | 1 500 | Longueur d'un tour |
+| `conversation.turnTokens` | 1 500 | Texte écrit par le modèle pour toute la demande, étapes comprises |
 | `conversation.instructions` | Vide | Consignes ajoutées par l'application |
 | `conversation.history` | Effacée à la fermeture | Garde ou non la conversation |
+| `conversation.maxCalls` | À choisir | Appels d'outil permis pour une demande |
+| `conversation.toolAnswerLength` | À choisir | Longueur d'une réponse d'outil avant la coupe |
 
 ## Recherche
 
@@ -66,6 +68,7 @@ Les modèles de sens et de relecture restent locaux.
 | `approval.read` | Jamais demandé | Lire une donnée |
 | `approval.write` | Toujours demandé | Modifier une donnée |
 | `approval.final` | Toujours demandé, verrouillé | Action sans retour possible |
+| `approval.unattended` | Refuser | Réponse quand personne ne peut donner l'accord, par exemple dans un script |
 
 ## Serveurs MCP
 
@@ -77,3 +80,4 @@ Voir [MCP](mcp.md).
 |---|---|---|
 | `log.level` | Erreurs | Détail du journal |
 | `log.content` | Non | Écrit aussi les demandes et les réponses |
+| `log.maxSize`, `log.maxDays` | À choisir | Taille et âge avant d'effacer le journal |
