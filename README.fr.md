@@ -6,7 +6,7 @@
 
 [![État](https://img.shields.io/badge/%C3%A9tat-conception-d97757)](docs/fr/decisions.md)
 [![Documents](https://github.com/pasquelin/local-assistant/actions/workflows/docs.yml/badge.svg?branch=main)](https://github.com/pasquelin/local-assistant/actions/workflows/docs.yml)
-[![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org)
+[![Rust](https://img.shields.io/badge/engine-Rust-b7410e?logo=rust&logoColor=white)](https://www.rust-lang.org)
 [![MCP](https://img.shields.io/badge/MCP-client%20%2B%20serveur-2b2d30)](docs/fr/mcp.md)
 [![Licence : MIT](https://img.shields.io/badge/licence-MIT-1e6fbf)](LICENSE)
 
@@ -64,6 +64,9 @@ Le moteur ne contient aucune donnée ni aucune règle d'une application.
 | Accords, secrets, données | [Sécurité](docs/fr/security.md) |
 | Mesures et entraînement | [Essais](docs/fr/tests.md) |
 | Choix faits et ouverts | [Décisions](docs/fr/decisions.md) |
+| Résultats des essais | [Essais techniques](docs/fr/trials.md) |
+
+Les scénarios, les preuves et l'entraînement ont leur propre dépôt : [local-assistant-training](https://github.com/pasquelin/local-assistant-training).
 
 ## Contribuer
 

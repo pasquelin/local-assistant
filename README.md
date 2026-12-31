@@ -6,7 +6,7 @@
 
 [![Status](https://img.shields.io/badge/status-design-d97757)](docs/en/decisions.md)
 [![Docs](https://github.com/pasquelin/local-assistant/actions/workflows/docs.yml/badge.svg?branch=main)](https://github.com/pasquelin/local-assistant/actions/workflows/docs.yml)
-[![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org)
+[![Rust](https://img.shields.io/badge/engine-Rust-b7410e?logo=rust&logoColor=white)](https://www.rust-lang.org)
 [![MCP](https://img.shields.io/badge/MCP-client%20%2B%20server-2b2d30)](docs/en/mcp.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-1e6fbf)](LICENSE)
 
@@ -63,7 +63,10 @@ The engine contains no data and no rule from any application.
 | Try the assistant without an application | [Terminal](docs/en/terminal.md) |
 | Approvals, secrets, data | [Security](docs/en/security.md) |
 | Measurements and training | [Tests](docs/en/tests.md) |
+| Results of the trials | [Trials](docs/en/trials.md) |
 | Choices made and open | [Decisions](docs/en/decisions.md) |
+
+Scenarios, proofs and training have their own repository: [local-assistant-training](https://github.com/pasquelin/local-assistant-training).
 
 ## Contributing
 

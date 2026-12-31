@@ -83,9 +83,22 @@ Un seul modèle ne suffit pas : un modèle de conversation est trop lent pour co
 
 Le rôle de conversation peut employer un modèle en ligne. Les deux autres restent locaux.
 
+## Gestionnaire de modèles
+
+Il télécharge, contrôle, supprime et change les modèles, sans connaître la conversation.
+
+- Un réglage choisit le modèle habituel. L'application peut en nommer un autre pour une demande.
+- Il garde aussi les LoRA : de petits ajouts entraînés pour une application. Un LoRA marche seulement avec son propre modèle ; un autre est refusé.
+
+## Connaissances de l'application (RAG)
+
+L'application peut donner des documents. Le moteur cherche le bon passage, avec la même recherche que les actions, et le donne au modèle. La réponse nomme sa source.
+
+Un document donne une connaissance. Un LoRA change un comportement. Le premier ne demande jamais d'entraînement.
+
 ## Protocole
 
-Le protocole ouvert [Agent Client Protocol](https://agentclientprotocol.com) (ACP) relie déjà des applications à des agents. C'est le protocole choisi, si un essai court réussit.
+Le protocole ouvert [Agent Client Protocol](https://agentclientprotocol.com) (ACP) relie déjà des applications à des agents. C'est le protocole choisi, prouvé par un [essai](trials.md).
 
 | Besoin | Dans ACP |
 |---|---|
@@ -93,7 +106,7 @@ Le protocole ouvert [Agent Client Protocol](https://agentclientprotocol.com) (AC
 | Demander un accord | Oui, avec des réponses proposées |
 | Donner des serveurs MCP à la session | Oui |
 | Poser une question avec un formulaire | Oui, si le client l'annonce |
-| Corriger une valeur dans la carte d'accord | Par un [formulaire](https://agentclientprotocol.com/protocol/v1/elicitation), si le client l'annonce ; à prouver par un essai |
+| Corriger une valeur dans la carte d'accord | Par un [formulaire](https://agentclientprotocol.com/protocol/v1/elicitation), si le client l'annonce |
 | Lien par entrée et sortie standard | Oui |
 | Lien à distance (HTTP, WebSocket) | [Proposition](https://agentclientprotocol.com/rfds/streamable-http-websocket-transport), non finale |
 

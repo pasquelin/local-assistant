@@ -15,7 +15,8 @@ A generic, reusable local assistant. Read `docs/en/architecture.md` and `docs/en
 
 ## Code
 
-- Strict TypeScript. `any`, `as const` and `@ts-ignore` are forbidden. Write `type`, never `interface`.
+- Engine and model manager: Rust. No `unwrap` or `panic` outside tests. Every `unsafe` has a one-line reason.
+- TypeScript SDK: strict. `any`, `as const` and `@ts-ignore` are forbidden. Write `type`, never `interface`.
 - Write a comment only for a reason that is not obvious.
 
 ## Checks

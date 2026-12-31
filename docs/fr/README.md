@@ -10,4 +10,5 @@
 6. [Terminal](terminal.md) : essayer et mesurer sans application.
 7. [Sécurité](security.md) : accords, droits, données.
 8. [Essais](tests.md) : mesures et entraînement d'un modèle.
-9. [Décisions](decisions.md) : ce qui est décidé, ce qui est ouvert.
+9. [Essais techniques](trials.md) : ce qui a été essayé, avec les résultats.
+10. [Décisions](decisions.md) : ce qui est décidé, ce qui est ouvert.

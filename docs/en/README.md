@@ -10,4 +10,5 @@
 6. [Terminal](terminal.md): try and measure without an application.
 7. [Security](security.md): approvals, rights, data.
 8. [Tests](tests.md): measurements and model training.
-9. [Decisions](decisions.md): what is decided, what is open.
+9. [Trials](trials.md): what was tried, with the results.
+10. [Decisions](decisions.md): what is decided, what is open.
