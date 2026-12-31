@@ -1,0 +1,5 @@
+node_modules/
+*.gguf
+*.part
+.env*
+.DS_Store

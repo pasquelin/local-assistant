@@ -1,0 +1,74 @@
+<div align="center">
+
+# local-assistant
+
+### A local AI assistant to put inside your application. It finds the right action, asks for approval, then does the work.
+
+[![Status](https://img.shields.io/badge/status-design-d97757)](docs/en/decisions.md)
+[![Docs](https://github.com/pasquelin/local-assistant/actions/workflows/docs.yml/badge.svg?branch=main)](https://github.com/pasquelin/local-assistant/actions/workflows/docs.yml)
+[![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org)
+[![MCP](https://img.shields.io/badge/MCP-client%20%2B%20server-2b2d30)](docs/en/mcp.md)
+[![License: MIT](https://img.shields.io/badge/license-MIT-1e6fbf)](LICENSE)
+
+**English** · **[Français](README.fr.md)**
+
+**[Documentation](docs/en/README.md)** · **[Architecture](docs/en/architecture.md)** · **[Decisions](docs/en/decisions.md)** · **[Issues](https://github.com/pasquelin/local-assistant/issues)**
+
+</div>
+
+---
+
+> **Status: design.** There is no usable version yet. The documents describe the target. Open choices are listed in [decisions](docs/en/decisions.md).
+
+## What it does
+
+You write "lend this book to Marie until Friday". The assistant:
+
+1. finds the right action among all those of the application;
+2. reads the data it needs;
+3. asks a question if a value is missing;
+4. shows what it will change and waits for your approval;
+5. does it, then gives the result.
+
+It works like a coding agent in a terminal, with two differences. It acts on **your application**, not on code. The model runs **on the computer**, without an online service.
+
+## Where it runs
+
+| Target | How | Status |
+|---|---|---|
+| Terminal | A command, to try and measure without an application | Planned |
+| Electron | A separate process, linked to the window | Planned |
+| Rust, Tauri | A program shipped with the application | Planned |
+| Web page | A service on the computer; WebAssembly to be tried | Under study |
+| Other languages | Small SDKs on one shared protocol | Planned |
+
+## What your application brings
+
+- its list of actions, or an MCP server that gives them;
+- its vocabulary: purpose, everyday words and example sentences, per language;
+- the way to execute an action;
+- its own interface.
+
+The engine contains no data and no rule from any application.
+
+## Documentation
+
+| Subject | Document |
+|---|---|
+| Purpose and limits | [Scope](docs/en/scope.md) |
+| Parts of the project and their exchanges | [Architecture](docs/en/architecture.md) |
+| All settings | [Settings](docs/en/settings.md) |
+| Use MCP servers, provide one | [MCP](docs/en/mcp.md) |
+| Electron, Rust, web, other languages | [Drivers and SDKs](docs/en/drivers.md) |
+| Try the assistant without an application | [Terminal](docs/en/terminal.md) |
+| Approvals, secrets, data | [Security](docs/en/security.md) |
+| Measurements and training | [Tests](docs/en/tests.md) |
+| Choices made and open | [Decisions](docs/en/decisions.md) |
+
+## Contributing
+
+Read [CONTRIBUTING](.github/CONTRIBUTING.md). Report a security problem [privately](.github/SECURITY.md).
+
+## Licence
+
+[MIT](LICENSE). Each model has its own licence, written in its description.

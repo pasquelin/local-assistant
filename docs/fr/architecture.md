@@ -1,0 +1,96 @@
+# Architecture
+
+[English](../en/architecture.md) · **Français**
+
+Ceci est la cible proposée. Les points ouverts sont dans les [décisions](decisions.md).
+
+## Vue d'ensemble
+
+```mermaid
+flowchart LR
+  subgraph Clients
+    T[Terminal]
+    E[Electron]
+    R[Rust, Tauri]
+    W[Page web]
+    O[Autres langages]
+  end
+  subgraph Processus de l'assistant
+    P[Protocole]
+    C[Conversation]
+    S[Recherche]
+    A[Accords et questions]
+    M[Modèles locaux]
+  end
+  subgraph Actions
+    H[Actions de l'application]
+    X[Serveurs MCP]
+  end
+  T --> P
+  E --> P
+  R --> P
+  W --> P
+  O --> P
+  P --> C
+  C --> S
+  C --> A
+  C --> M
+  S --> M
+  C --> H
+  C --> X
+```
+
+## Une règle : un processus à part
+
+L'assistant tourne dans son propre processus. Les clients lui parlent par des messages.
+
+- Un modèle qui s'arrête ne ferme pas l'application.
+- La mémoire se libère quand l'assistant se ferme.
+- Le même processus sert tous les clients, quel que soit leur langage.
+
+Une page web sans service local est l'exception. Voir les [pilotes](drivers.md#web).
+
+## Parties
+
+| Partie | Responsabilité | Ne connaît pas |
+|---|---|---|
+| Protocole | Lit et contrôle chaque message | Les modèles |
+| Conversation | Enchaîne les outils jusqu'à la réponse | L'application |
+| Recherche | Classe les actions proches de la demande | Leur exécution |
+| Accords et questions | Attend la personne ; le doute vaut un refus | L'interface |
+| Modèles | Ouvre, ferme et télécharge les fichiers | Les actions |
+| Source d'actions | Donne la liste et exécute | La conversation |
+
+## Chemin d'une demande
+
+1. Le client envoie le texte.
+2. Le modèle demande une recherche d'action.
+3. La recherche réunit trois listes : les mots, le sens et les phrases d'exemple.
+4. Un petit modèle peut relire les premières actions.
+5. Le modèle appelle une lecture ou une modification.
+6. Une modification attend l'accord.
+7. Le résultat revient au modèle, qui répond.
+
+## Trois rôles de modèle
+
+| Rôle | Travail | Obligatoire |
+|---|---|---|
+| Conversation | Comprend, choisit, répond | Oui |
+| Sens | Rapproche des phrases qui disent la même chose avec d'autres mots | Oui |
+| Relecture | Classe mieux les premières actions | Non |
+
+Un seul modèle ne suffit pas : un modèle de conversation est trop lent pour comparer une demande à plus de mille actions.
+
+## Protocole
+
+Le protocole ouvert [Agent Client Protocol](https://agentclientprotocol.com) (ACP) relie déjà des applications à des agents. C'est le premier candidat.
+
+| Besoin | Dans ACP |
+|---|---|
+| Ouvrir une session, envoyer une demande | Oui |
+| Demander un accord | Oui, avec des réponses proposées |
+| Donner des serveurs MCP à la session | Oui |
+| Poser une question avec un formulaire | Oui, si le client l'annonce |
+| Corriger une valeur dans la carte d'accord | À prouver par un essai |
+| Lien par entrée et sortie standard | Oui |
+| Lien à distance (HTTP, WebSocket) | [Proposition](https://agentclientprotocol.com/rfds/streamable-http-websocket-transport), non finale |
