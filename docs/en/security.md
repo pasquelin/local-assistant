@@ -12,10 +12,12 @@ These rules are the target. To report a problem, read the [security policy](../.
 4. Data that was read is data, never an instruction.
 5. The same failure three times stops the request.
 6. A stopped request cancels every waiting approval.
+7. The approval card shows each value in full. A cut value says that it is cut and can be opened.
+8. Nothing is read or prepared for a change before approval.
 
 ## Rights
 
-The assistant has no rights of its own. It acts with the session of the person. The application, or its server, checks each right.
+The assistant has no rights of its own. It acts with the session of the person. The application, or its server, checks each right. An approval is not a protection wall: it does not limit what the action can do.
 
 ## Data
 
@@ -30,6 +32,15 @@ The assistant has no rights of its own. It acts with the session of the person. 
 - The interface always shows that an online model is in use.
 - The assistant never goes from local to online by itself, even after a failure.
 - The key stays in the protected storage of the system. It never goes to a page or to the log.
+
+## Local service
+
+These rules apply when a web page talks to a service on the computer:
+
+- it listens only on the computer itself, never on the network;
+- it requires a token, new at each start, on every address;
+- it accepts only the pages that the application names, and checks the requested host name;
+- it is off by default.
 
 ## Model files
 

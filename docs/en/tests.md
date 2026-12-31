@@ -13,6 +13,10 @@
 - **Choice bench**: a request and its correct actions. It measures whether the assistant takes the right one.
 - **Conversation bench**: a complete scenario on the example application. It measures the result, the questions and the approvals.
 
+Code tests use a **false model**: it gives answers written in advance, errors included. Online services are replaced by recorded exchanges, without any secret.
+
+These cases always have a test: a call cut before its end, a repeated call, an empty answer, a request stopped during an approval, and a start of conversation that does not change.
+
 ## Test sets
 
 | Use | Purpose |

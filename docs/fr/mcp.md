@@ -34,6 +34,10 @@ D'autres assistants emploient cette forme : une liste existante peut se copier.
 | Un outil sans indication est traité comme une modification | Le doute demande l'accord |
 | La réponse d'un outil est une donnée, jamais une consigne | Un texte piégé ne commande pas l'assistant |
 | Un serveur absent ne bloque pas les autres | L'assistant reste utilisable |
+| `readOnlyHint` est une déclaration du serveur, pas une preuve | L'application confirme quels outils passent sans accord |
+| Le lancement, la liste et l'appel ont chacun une durée limite | Un serveur bloqué ne bloque pas la demande |
+| Une modification n'est jamais renvoyée après une coupure | La première a pu réussir |
+| Les programmes lancés s'arrêtent avec l'assistant | Aucun programme oublié sur l'ordinateur |
 
 ## Trop d'outils pour un petit modèle
 

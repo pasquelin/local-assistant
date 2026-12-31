@@ -93,6 +93,19 @@ Le protocole ouvert [Agent Client Protocol](https://agentclientprotocol.com) (AC
 | Demander un accord | Oui, avec des réponses proposées |
 | Donner des serveurs MCP à la session | Oui |
 | Poser une question avec un formulaire | Oui, si le client l'annonce |
-| Corriger une valeur dans la carte d'accord | À prouver par un essai |
+| Corriger une valeur dans la carte d'accord | Par un [formulaire](https://agentclientprotocol.com/protocol/v1/elicitation), si le client l'annonce ; à prouver par un essai |
 | Lien par entrée et sortie standard | Oui |
 | Lien à distance (HTTP, WebSocket) | [Proposition](https://agentclientprotocol.com/rfds/streamable-http-websocket-transport), non finale |
+
+- Un accord ACP rend seulement la réponse choisie, jamais une valeur corrigée. Le formulaire comble ce manque.
+- Un client sans formulaire montre un accord simple : la personne accepte ou refuse.
+- Le moteur emploie la version 1 d'ACP. Seule la partie du protocole la connaît : une nouvelle version change un seul endroit.
+
+## Règles de la boucle de conversation
+
+1. Le début de la conversation (consignes, outils) ne change pas pendant une session. Le modèle lit alors seulement ce qui est nouveau.
+2. Un appel d'outil est contrôlé par le schéma de l'action. Une erreur de forme simple est réparée ; le reste revient au modèle.
+3. Un appel coupé avant sa fin n'est jamais exécuté.
+4. La demande s'arrête après trop d'appels, des appels identiques répétés, des échecs répétés ou des réponses vides.
+5. Une longue réponse d'outil est coupée, et le modèle le sait. Le reste se lit sur demande.
+6. Quand la mémoire de la conversation est pleine, la personne apprend ce qui a été retiré.

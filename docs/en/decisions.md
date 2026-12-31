@@ -16,7 +16,7 @@
 | Changes | After approval |
 | Interface | Provided by each application |
 | Targets | Terminal, Electron, Rust; web page if possible |
-| Protocol | ACP, if a short trial succeeds |
+| Protocol | ACP version 1, if a short trial succeeds |
 | Web page | Service on the computer first, then a WebAssembly trial |
 | SDKs | TypeScript, Rust, Python, C#, then Java and Kotlin |
 | MCP servers | The application gives the list; it can allow the person to add some |
@@ -37,7 +37,8 @@ Each line gives a recommendation. None is accepted yet.
 ## Risks to remove with a trial
 
 1. One program with Node.js and the native part of `node-llama-cpp`, on macOS and Windows.
-2. An approval card with correctable values, through ACP.
+2. An approval card with correctable values, through an ACP form.
 3. Quality in English: no measurement exists.
 4. Memory used when two applications each open their assistant.
 5. Quality and speed of a small model in a page, with WebAssembly or WebGPU.
+6. `node-llama-cpp` in a utility process of Electron. This trial comes first.

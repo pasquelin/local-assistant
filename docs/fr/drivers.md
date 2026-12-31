@@ -24,6 +24,7 @@ Voir le [terminal](terminal.md). C'est aussi le client de référence : un nouve
 - Les modèles s'ouvrent hors de la page. La bibliothèque `node-llama-cpp` [arrête l'application](https://node-llama-cpp.withcat.ai/guide/electron) si une page l'emploie.
 - La page passe par le processus principal, qui contrôle chaque message.
 - L'application exécute les actions avec la session de la personne. L'assistant ne reçoit aucun jeton.
+- **À prouver en premier par un essai** : `node-llama-cpp` dans un processus utilitaire. Sa documentation parle seulement du processus principal.
 
 ## Rust et Tauri
 
@@ -31,6 +32,7 @@ Voir le [terminal](terminal.md). C'est aussi le client de référence : un nouve
 - L'application livre le programme de l'assistant et le lance. Tauri documente [cette méthode avec Node.js](https://v2.tauri.app/learn/sidecar-nodejs/).
 - Le pilote arrête ce programme quand l'application se ferme.
 - **À prouver par un essai** : un seul programme qui contient aussi la partie native de `node-llama-cpp`.
+- Si cet essai échoue, l'application livre un dossier : Node.js, le moteur et la partie native.
 
 ## Web
 
@@ -42,7 +44,7 @@ Une page ne peut pas lancer un programme. Trois voies existent :
 | Service sur un serveur | Rien à installer | Les données quittent l'ordinateur ; coût du serveur |
 | WebAssembly ou WebGPU dans la page | Local, rien à installer | Petits modèles, premier téléchargement lourd, dépend du navigateur |
 
-Le service sur l'ordinateur doit exiger un jeton et refuser les pages inconnues. Sinon, tout site visité pourrait commander l'assistant.
+Le service sur l'ordinateur doit exiger un jeton et refuser les pages inconnues. Sinon, tout site visité pourrait commander l'assistant. Voir la [sécurité](security.md#service-local).
 
 WebAssembly est une autre façon de faire tourner les modèles, pas un autre assistant. Pour garder cette voie ouverte, la conversation, la recherche et les accords ne doivent pas dépendre de Node.js. Seule la partie des modèles change.
 
@@ -60,7 +62,7 @@ Tous les SDK emploient le même protocole. Les premiers couvrent les langages le
 | Swift | macOS | Sur demande |
 | Go | Outils, serveurs | Sur demande |
 
-Si l'essai d'ACP réussit, ses kits existants font une partie du travail. Un SDK ajoute alors seulement le lancement du programme, les actions et la carte d'accord.
+Si l'essai d'ACP réussit, ses kits existants font une partie du travail. Un SDK ajoute alors seulement le lancement du programme, les actions et la carte d'accord. Aucun kit ACP officiel n'a été trouvé pour C# : ce SDK demande plus de travail.
 
 ## Conformité
 
