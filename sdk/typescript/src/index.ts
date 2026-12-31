@@ -215,17 +215,17 @@ export class LocalAssistant {
     try {
       const approval = params._meta?.[APPROVAL] as Approval | undefined
       const content = approval
-        ? await this.#options.approve(approval, signal)
+        ? simple(await this.#options.approve(approval, signal))
         : await this.#answer((params._meta?.[QUESTIONS] ?? []) as Question[], signal)
       // A card answered after the stop is not a yes.
-      if (content && !signal.aborted) return { action: 'accept', content: simple(content) }
+      if (content && !signal.aborted) return { action: 'accept', content }
     } catch (error) {
       this.#options.onError?.(error)
     }
     return { action: 'decline' }
   }
 
-  async #answer(questions: Question[], signal: AbortSignal): Promise<Values | null> {
+  async #answer(questions: Question[], signal: AbortSignal): Promise<{ [name: string]: string | string[] } | null> {
     const answers = questions.length ? await this.#options.ask(questions, signal) : null
     if (!answers) return null
     const named = questions.map(({ isMultiple }, index) => {
@@ -242,11 +242,12 @@ export class LocalAssistant {
 }
 
 /** A form carries only simple values: a card never lets correct the others. */
-const simple = (values: Values) =>
+const simple = (values: Values | null) =>
+  values &&
   Object.fromEntries(
     Object.entries(values).filter(
-      (entry): entry is [string, string | number | boolean | string[]] =>
-        Array.isArray(entry[1]) || ['string', 'number', 'boolean'].includes(typeof entry[1]),
+      (entry): entry is [string, string | number | boolean] =>
+        ['string', 'number', 'boolean'].includes(typeof entry[1]),
     ),
   )
 

@@ -284,7 +284,7 @@ impl Service {
             // Waits for the end of its request.
             let talk = lock(&old.assistant).release();
             if *lock(&old.model) == self.config.layered.settings.models.conversation {
-                opened.talk = Some(talk);
+                opened.talk = talk;
             }
         }
         let runtime = Handle::current();

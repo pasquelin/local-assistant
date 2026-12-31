@@ -456,9 +456,12 @@ fn pooled(
         .iter()
         .map(|text| {
             let mut tokens = Vec::new();
+            tokens.extend(vocab.should_add_bos().then(|| vocab.bos()));
             for (piece, is_format) in pieces(text) {
-                tokens.extend(vocab.tokenize(piece.as_bytes(), tokens.is_empty(), is_format));
+                tokens.extend(vocab.tokenize(piece.as_bytes(), false, is_format));
             }
+            tokens.extend(vocab.should_add_eos().then(|| vocab.eos()));
+            tokens.extend(vocab.should_add_sep().then(|| vocab.sep()));
             if tokens.len() > LONGEST_TEXT {
                 // The end carries the instruction of some models: only the middle is cut.
                 let end = tokens.split_off(tokens.len() - LONGEST_TEXT / 4);

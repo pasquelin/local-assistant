@@ -317,13 +317,9 @@ impl Toolbox {
     /// Runs a call. The error is told to the model, which can then correct itself.
     pub fn run(&mut self, call: &Call, host: &mut dyn Host) -> Result<String, Problem> {
         let texts = self.texts();
-        let card = self
-            .cards()
-            .into_iter()
-            .find(|card| card.name == call.tool)
+        let mut given = self
+            .given(call)
             .ok_or_else(|| fill(texts.unknown_tool, &[&call.tool]))?;
-        let schema = card.input.as_object().cloned().unwrap_or_default();
-        let mut given = repaired(call.values.clone(), &schema);
         let mut text = |name: &str| {
             given
                 .remove(name)
@@ -342,18 +338,7 @@ impl Toolbox {
             }
             tool if tool == texts.ask.name => self.ask(&given, host),
             tool => {
-                let id = text(texts.action.name);
-                let page = given
-                    .remove(texts.page.name)
-                    .and_then(|page| page.as_u64())
-                    .unwrap_or(1);
-                let own = given.remove(texts.values.name).unwrap_or_else(|| json!({}));
-                // A small model often forgets to group the values.
-                let own = if own.as_object().is_some_and(Values::is_empty) {
-                    Value::Object(given)
-                } else {
-                    own
-                };
+                let (id, own, page) = self.target(given);
                 let operation = if tool == texts.act.name {
                     Operation::Write
                 } else {
@@ -390,13 +375,15 @@ impl Toolbox {
             .collect())
     }
 
-    /// The same for a new request: a card that the model still has is only named.
-    pub fn new_actions(&mut self, request: &str) -> Result<String, ModelError> {
+    /// The same for a new request, twice: a card that the model still has is only named, then in full.
+    pub fn new_actions(&mut self, request: &str) -> Result<[String; 2], ModelError> {
         let found = self.found(request)?;
+        let card = |action| self.shown_action(action);
+        let whole: Vec<_> = found.iter().map(card).collect();
         let (new, known): (Vec<_>, Vec<_>) = found
             .iter()
             .partition(|action| !self.cards.contains(&action.id));
-        let mut parts: Vec<_> = new.iter().map(|action| self.shown_action(action)).collect();
+        let mut parts: Vec<_> = new.into_iter().map(card).collect();
         if !known.is_empty() {
             let names: Vec<_> = known.iter().map(|action| action.id.as_str()).collect();
             parts.push(format!(
@@ -405,9 +392,8 @@ impl Toolbox {
                 names.join(", ")
             ));
         }
-        self.cards
-            .extend(new.iter().map(|action| action.id.clone()));
-        Ok(parts.join("\n\n"))
+        self.cards.extend(found.into_iter().map(|action| action.id));
+        Ok([parts.join("\n\n"), whole.join("\n\n")])
     }
 
     /// The memory of the model was cut: it can have lost the cards.
@@ -558,10 +544,34 @@ impl Toolbox {
 
     /// The present request already made this change.
     pub fn is_done(&self, call: &Call) -> bool {
+        let target = self.given(call).map(|given| self.target(given));
+        target.is_some_and(|(id, own, _)| self.done.contains(&self.key_of(&id, &own)))
+    }
+
+    /// The values of a call, in the types of its tool. `None` for an unknown tool.
+    fn given(&self, call: &Call) -> Option<Values> {
+        let mut cards = self.cards().into_iter();
+        let card = cards.find(|card| card.name == call.tool)?;
+        let schema = card.input.as_object().cloned().unwrap_or_default();
+        Some(repaired(call.values.clone(), &schema))
+    }
+
+    /// The action that a call wants, its values, and the page.
+    fn target(&self, given: Values) -> (String, Value, u64) {
         let texts = self.texts();
-        let id = call.values.get(texts.action.name).and_then(Value::as_str);
-        let values = call.values.get(texts.values.name).unwrap_or(&Value::Null);
-        id.is_some_and(|id| self.done.contains(&self.key_of(id, values)))
+        let mut given = given;
+        let id = given.remove(texts.action.name);
+        let page = given.remove(texts.page.name);
+        let own = given.remove(texts.values.name);
+        // A small model often forgets to group the values.
+        let own = own
+            .filter(|own| !own.as_object().is_some_and(Values::is_empty))
+            .unwrap_or(Value::Object(given));
+        (
+            id.as_ref().map(values::plain).unwrap_or_default(),
+            own,
+            page.and_then(|page| page.as_u64()).unwrap_or(1),
+        )
     }
 
     /// A danger always asks: no setting can remove this approval.
@@ -679,10 +689,15 @@ impl Toolbox {
     fn ask(&mut self, given: &Values, host: &mut dyn Host) -> Result<String, Problem> {
         let texts = self.texts();
         let mut questions = vec![self.question(given)?];
-        if let Some(Value::Array(more)) = given.get(texts.ask_more.name) {
-            for own in more.iter().filter_map(Value::as_object) {
-                questions.push(self.question(own)?);
-            }
+        let more = match given.get(texts.ask_more.name) {
+            Some(Value::Array(more)) => &more[..],
+            Some(Value::Null) | None => &[],
+            Some(only) => std::slice::from_ref(only),
+        };
+        for own in more {
+            // A small model often writes only the text of the question.
+            let simple = || Values::from_iter([(texts.ask_question.name.into(), own.clone())]);
+            questions.push(self.question(&own.as_object().cloned().unwrap_or_else(simple))?);
         }
         if questions.len() > MOST_QUESTIONS {
             let most = MOST_QUESTIONS.to_string();

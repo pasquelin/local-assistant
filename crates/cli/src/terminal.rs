@@ -247,7 +247,7 @@ fn change_model(
     if !is_known(&wanted) {
         bail!("{wanted} is not a conversation model of this computer: see local-assistant models");
     }
-    if wanted != *current {
+    if wanted != *current || !assistant.is_open() {
         engine::switch(config, assistant, current, &wanted)?;
     }
     println!("{current}");

@@ -441,6 +441,34 @@ fn a_change_wanted_twice_shows_a_second_card() {
 }
 
 #[test]
+fn a_full_memory_gives_the_cards_back() {
+    let mut trial = Trial::new(vec![Say("One."), Full, Say("Two.")]);
+    trial.ask("Which loans are late?").unwrap();
+    trial.ask("Which loans are late?").unwrap();
+    let seen = trial.seen.lock().unwrap();
+    let Some((_, messages)) = seen.last() else {
+        panic!("no message")
+    };
+    let [Message::Person(text)] = &messages[..] else {
+        panic!("only the present request stays")
+    };
+    assert!(text.contains("list_loans (read)"));
+}
+
+#[test]
+fn a_change_wanted_twice_is_recognised_without_grouped_values() {
+    let ten = || {
+        Do(
+            "act",
+            json!({ "action": "extend_loan", "loanId": "l-1", "days": 10 }),
+        )
+    };
+    let mut trial = Trial::new(vec![loans(), ten(), ten(), ten(), Say("Done.")]);
+    trial.ask("Extend the loan by 10 days, two times").unwrap();
+    assert_eq!(trial.desk.cards.len(), 2);
+}
+
+#[test]
 fn a_refused_change_is_not_shown_three_times() {
     let mut trial = Trial::new(vec![
         loans(),
@@ -514,7 +542,7 @@ fn choices_written_as_a_text_stay_separate() {
 fn one_form_carries_several_questions() {
     let form = json!({
         "question": "Which book?", "choices": ["Dune", "Emma"], "several": "true",
-        "more": r#"[{ "question": "How many days?" }]"#
+        "more": r#"["How many days?"]"#
     });
     let mut trial = Trial::new(vec![Do("ask_person", form), Say("Thank you.")]);
     trial.desk.answer = Some("Dune");

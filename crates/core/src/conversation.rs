@@ -111,6 +111,10 @@ pub struct Assistant {
     settings: Settings,
     /// Place of the present request in the conversation: it is never forgotten.
     request: usize,
+    /// The present request with every card, for when the older messages are forgotten.
+    whole: String,
+    /// A model answers. Not after a change of model that failed, nor after the end.
+    is_open: bool,
 }
 
 impl Assistant {
@@ -142,6 +146,8 @@ impl Assistant {
             transcript: Transcript::default(),
             settings,
             request: 0,
+            whole: String::new(),
+            is_open: true,
         };
         assistant.transcript.rules = assistant.rules(language);
         assistant.transcript.tools = assistant.tools.cards();
@@ -174,14 +180,21 @@ impl Assistant {
         open: impl FnOnce() -> Result<Box<dyn Talk + Send>, ModelError>,
     ) -> Result<(), ModelError> {
         self.talk = Box::new(Closed);
+        self.is_open = false;
         self.talk = open()?;
+        self.is_open = true;
         self.transcript.epoch += 1;
         self.talk.prepare(&self.transcript)
     }
 
-    /// Ends the conversation, and gives its model back for another one.
-    pub fn release(&mut self) -> Box<dyn Talk + Send> {
-        std::mem::replace(&mut self.talk, Box::new(Closed))
+    /// Ends the conversation, and gives its model back for another one, if it still has one.
+    pub fn release(&mut self) -> Option<Box<dyn Talk + Send>> {
+        let talk = std::mem::replace(&mut self.talk, Box::new(Closed));
+        std::mem::take(&mut self.is_open).then_some(talk)
+    }
+
+    pub const fn is_open(&self) -> bool {
+        self.is_open
     }
 
     /// Actions close to a text, as the model reads them.
@@ -259,13 +272,16 @@ impl Assistant {
     /// The close actions go with the request: the model saves a search, so the answer comes sooner.
     fn message_of(&mut self, request: &str, host: &dyn Host) -> Result<String, ModelError> {
         let texts = self.tools.texts();
-        let actions = self.tools.new_actions(request)?;
-        let mut parts = vec![fill(texts.now, &[&host.now()])];
-        if !actions.is_empty() {
-            parts.push(format!("{}\n{actions}", texts.close_actions));
-        }
-        parts.push(request.to_string());
-        Ok(parts.join("\n\n"))
+        let [actions, whole] = self.tools.new_actions(request)?;
+        let now = fill(texts.now, &[&host.now()]);
+        let message = |actions: &str| {
+            if actions.is_empty() {
+                return format!("{now}\n\n{request}");
+            }
+            format!("{now}\n\n{}\n{actions}\n\n{request}", texts.close_actions)
+        };
+        self.whole = message(&whole);
+        Ok(message(&actions))
     }
 
     fn reply(
@@ -313,6 +329,9 @@ impl Assistant {
             Some(start) if *start > 0 => {
                 messages.drain(..*start);
                 self.request -= *start;
+                // The cards were in the forgotten messages: the present request takes them back.
+                messages[self.request] = Message::Person(std::mem::take(&mut self.whole));
+                self.tools.forget_cards();
                 *start
             }
             _ => messages
@@ -323,7 +342,6 @@ impl Assistant {
         };
         if count > 0 {
             self.transcript.epoch += 1;
-            self.tools.forget_cards();
         }
         count
     }

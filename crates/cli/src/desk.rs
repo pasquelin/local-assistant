@@ -192,9 +192,15 @@ impl Host for Terminal<'_> {
         let reply = if menu::is_possible() {
             say("└\n");
             // No is first: Enter alone never accepts.
-            let choices = texts.card.map(ToString::to_string);
+            let mut lines = vec![
+                ("n", texts.card[0]),
+                ("c", texts.card[1]),
+                ("y", texts.card[2]),
+            ];
+            lines.retain(|(reply, _)| *reply != "c" || !approval.fields.is_empty());
+            let choices: Vec<_> = lines.iter().map(|(_, text)| (*text).to_string()).collect();
             let chosen = menu::one(texts.approve, &choices, texts.help, &self.stop);
-            ["n", "c", "y"][chosen.unwrap_or_default()].to_string()
+            lines[chosen.unwrap_or_default()].0.to_string()
         } else {
             read_line(&format!("└ {}", texts.accept)).unwrap_or_default()
         };
@@ -203,7 +209,7 @@ impl Host for Terminal<'_> {
         }
         match reply.to_lowercase().as_str() {
             "y" | "yes" | "o" | "oui" => ApprovalReply::Granted(Values::new()),
-            "c" => {
+            "c" if !approval.fields.is_empty() => {
                 let mut edits = Values::new();
                 for field in &approval.fields {
                     let title = format!(
