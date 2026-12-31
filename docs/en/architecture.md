@@ -2,7 +2,7 @@
 
 **English** · [Français](../fr/architecture.md)
 
-This is the proposed target. Open points are in [decisions](decisions.md).
+Online models, the web page and the MCP server are planned; the rest exists. The code is in `crates`: `core` (conversation, search, approvals, without any file or network), `models` (files, llama.cpp), `cli` (terminal, ACP, MCP client). Open points are in [decisions](decisions.md).
 
 ## Overview
 
@@ -76,7 +76,7 @@ A web page without a local service is the exception. See [drivers](drivers.md#we
 | Role | Work | Required |
 |---|---|---|
 | Conversation | Understands, chooses, answers | Yes |
-| Meaning | Compares sentences that say the same thing with different words | Yes |
+| Meaning | Compares sentences that say the same thing with different words | Recommended |
 | Ranking | Sorts the first actions better | No |
 
 One model is not enough: a conversation model is too slow to compare a request with more than one thousand actions.
@@ -87,12 +87,12 @@ The conversation role can use an online model. The two others stay local.
 
 It downloads, checks, deletes and changes the models, without knowing the conversation.
 
-- A setting chooses the usual model. The application can name another one for one request.
+- A setting chooses the usual model. The application can change it during a conversation, for a trial or a special request.
 - It also keeps the LoRA: small additions trained for one application. A LoRA works only with its own model; another one is refused.
 
 ## Knowledge of the application (RAG)
 
-The application can give documents. The engine searches the right passage, with the same search as the actions, and gives it to the model. The answer names its source.
+The application can give documents. The engine searches the right passage, with the same search as the actions, and gives it to the model. Each passage carries the title of its document.
 
 A document gives knowledge. A LoRA changes a behaviour. The first never needs training.
 

@@ -2,7 +2,7 @@
 
 [English](../en/architecture.md) · **Français**
 
-Ceci est la cible proposée. Les points ouverts sont dans les [décisions](decisions.md).
+Les modèles en ligne, la page web et le serveur MCP sont prévus ; le reste existe. Le code est dans `crates` : `core` (conversation, recherche, accords, sans fichier ni réseau), `models` (fichiers, llama.cpp), `cli` (terminal, ACP, client MCP). Les points ouverts sont dans les [décisions](decisions.md).
 
 ## Vue d'ensemble
 
@@ -76,7 +76,7 @@ Une page web sans service local est l'exception. Voir les [pilotes](drivers.md#w
 | Rôle | Travail | Obligatoire |
 |---|---|---|
 | Conversation | Comprend, choisit, répond | Oui |
-| Sens | Rapproche des phrases qui disent la même chose avec d'autres mots | Oui |
+| Sens | Rapproche des phrases qui disent la même chose avec d'autres mots | Conseillé |
 | Relecture | Classe mieux les premières actions | Non |
 
 Un seul modèle ne suffit pas : un modèle de conversation est trop lent pour comparer une demande à plus de mille actions.
@@ -87,12 +87,12 @@ Le rôle de conversation peut employer un modèle en ligne. Les deux autres rest
 
 Il télécharge, contrôle, supprime et change les modèles, sans connaître la conversation.
 
-- Un réglage choisit le modèle habituel. L'application peut en nommer un autre pour une demande.
+- Un réglage choisit le modèle habituel. L'application peut le changer pendant une conversation, pour un essai ou une demande particulière.
 - Il garde aussi les LoRA : de petits ajouts entraînés pour une application. Un LoRA marche seulement avec son propre modèle ; un autre est refusé.
 
 ## Connaissances de l'application (RAG)
 
-L'application peut donner des documents. Le moteur cherche le bon passage, avec la même recherche que les actions, et le donne au modèle. La réponse nomme sa source.
+L'application peut donner des documents. Le moteur cherche le bon passage, avec la même recherche que les actions, et le donne au modèle. Chaque passage porte le titre de son document.
 
 Un document donne une connaissance. Un LoRA change un comportement. Le premier ne demande jamais d'entraînement.
 

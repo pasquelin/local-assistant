@@ -1,0 +1,18 @@
+[package]
+name = "local-assistant-core"
+description = "Search, conversation and approvals of a local assistant, without any model or system call"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+jsonschema = { version = "0.68", default-features = false }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+unicode-normalization = "0.1"
+
+[lints]
+workspace = true

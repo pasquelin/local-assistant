@@ -1,0 +1,45 @@
+[
+  {
+    "id": "qwen3.5-4b",
+    "role": "conversation",
+    "name": "Qwen3.5 4B",
+    "publisher": "Alibaba",
+    "license": "Apache-2.0",
+    "file": "Qwen3.5-4B-Q4_K_M.gguf",
+    "url": "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/main/Qwen3.5-4B-Q4_K_M.gguf",
+    "sha256": "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4",
+    "bytes": 2740937888
+  },
+  {
+    "id": "embeddinggemma-2",
+    "role": "meaning",
+    "name": "EmbeddingGemma 2",
+    "publisher": "Google",
+    "license": "Apache-2.0",
+    "file": "embeddinggemma-2-Q8_0.gguf",
+    "url": "https://huggingface.co/ggml-org/embeddinggemma-2-GGUF/resolve/main/embeddinggemma-2-Q8_0.gguf",
+    "sha256": "2188ac1deca4b77dffefd603c2776a9d76d9d74ec01841392982ebb840b09135",
+    "bytes": 309855456,
+    "formats": {
+      "card": {
+        "text": "title: {title} | text: {text}",
+        "request": "task: search result | query: {text}"
+      },
+      "phrase": {
+        "text": "task: sentence similarity | query: {text}",
+        "request": "task: sentence similarity | query: {text}"
+      }
+    }
+  },
+  {
+    "id": "qwen3-reranker-0.6b",
+    "role": "ranking",
+    "name": "Qwen3 Reranker 0.6B",
+    "publisher": "Alibaba",
+    "license": "Apache-2.0",
+    "file": "qwen3-reranker-0.6b-q8_0.gguf",
+    "url": "https://huggingface.co/ggml-org/Qwen3-Reranker-0.6B-Q8_0-GGUF/resolve/main/qwen3-reranker-0.6b-q8_0.gguf",
+    "sha256": "22c9979ce4fbcdc5acdc310c6641c32797eff1aa980b8f7a2db8a8ea23429a48",
+    "bytes": 639153184
+  }
+]

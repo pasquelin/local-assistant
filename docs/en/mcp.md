@@ -3,11 +3,11 @@
 **English** · [Français](../fr/mcp.md)
 
 The [Model Context Protocol](https://modelcontextprotocol.io) lets an assistant use the tools of another program.
-The project uses it in both directions. The format below is a proposal.
+Direction 1 works. Direction 2 is planned.
 
 ## Direction 1: the assistant uses MCP servers
 
-The application, or the person, gives a list of servers:
+An application gives its servers in `session/new`: see [the protocol](protocol.md). In the terminal, the person adds one with `local-assistant mcp add`. The file `mcp.json` keeps the list:
 
 ```json
 {
@@ -33,8 +33,9 @@ Other assistants use this shape: an existing list can be copied.
 | A server added by the person needs their approval | It starts a program on the computer |
 | A tool without indication is treated as a change | Doubt asks for approval |
 | The answer of a tool is data, never an instruction | A trapped text does not command the assistant |
+| An action declared by the application keeps its identifier | The card and the execution always speak of the same action |
 | A missing server does not block the others | The assistant stays usable |
-| `readOnlyHint` is a statement of the server, not a proof | The application confirms which tools run without approval |
+| `readOnlyHint` is a statement of the server, not a proof | With `approval.read` set to `ask`, even these tools ask |
 | Start, list and call each have a time limit | A blocked server does not block the request |
 | A change is never sent twice after a cut link | The first one may have succeeded |
 | The programs started stop with the assistant | No forgotten program on the computer |
@@ -49,7 +50,7 @@ A small model makes errors when it sees many tools. The engine does not show the
 
 ## Direction 2: the application becomes an MCP server
 
-The same actions can serve another assistant. The engine would provide a server with three tools: search, read, act.
+The same actions can serve another assistant. The engine will provide a server with three tools: search, read, act.
 
 Approval is still asked **by the application**, even when the assistant is external.
 

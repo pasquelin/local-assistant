@@ -19,7 +19,7 @@ Ces essais courts ont levé les principaux risques avant le vrai développement.
 - Sur la phrase essayée, les modèles de sens et de relecture placent la bonne action en dernier, avec les deux bibliothèques. La recherche par mots et les phrases d'exemple sont donc nécessaires.
 - La bibliothèque Rust publiée ne connaît pas encore EmbeddingGemma 2. L'essai emploie une version exacte de sa branche de développement.
 
-Code : `trials/models`.
+Code : [`trials/models`](https://github.com/pasquelin/local-assistant/tree/511ed4bdd3e2b8f7dc95a9d5356c5c5abbb84541/trials/models).
 
 ## 2. Corriger une valeur dans la carte d'accord
 
@@ -32,7 +32,7 @@ Code : `trials/models`.
 
 Non essayé : un client sans formulaire, et une demande arrêtée pendant que la carte est ouverte.
 
-Code : `trials/approval`.
+Code : [`trials/approval`](https://github.com/pasquelin/local-assistant/tree/511ed4bdd3e2b8f7dc95a9d5356c5c5abbb84541/trials/approval).
 
 ## 3. Charger un LoRA entraîné ailleurs
 
@@ -49,4 +49,22 @@ Code : `trials/approval`.
 - Un premier entraînement, avec un pas cinq fois plus grand, a donné des phrases abîmées.
 - Les convertisseurs récents de llama.cpp réunissent certaines tables du modèle. Le fichier du modèle et le LoRA doivent employer la même disposition.
 
-Code : `trials/models/src/bin/lora.rs`, et l'entraînement dans [local-assistant-training](https://github.com/pasquelin/local-assistant-training).
+Code : [`lora.rs`](https://github.com/pasquelin/local-assistant/blob/511ed4bdd3e2b8f7dc95a9d5356c5c5abbb84541/trials/models/src/bin/lora.rs), et l'entraînement dans [local-assistant-training](https://github.com/pasquelin/local-assistant-training).
+
+## 4. Le moteur complet
+
+**Résultat : 66 demandes justes sur 68.** Le moteur trouve l'action, remplit les valeurs, demande l'accord et répond, avec les modèles par défaut.
+
+| Jeu | Justes | Premier texte | Réponse complète |
+|---|---|---|---|
+| Réglage, français | 22 sur 22 | 6,4 s | 6,6 s |
+| Réglage, anglais | 21 sur 22 | 5,9 s | 6,3 s |
+| Contrôle, français | 11 sur 12 | 6,8 s | 7,3 s |
+| Contrôle, anglais | 12 sur 12 | 6,5 s | 6,9 s |
+
+- Les jeux de contrôle ont été mesurés une seule fois, après le réglage.
+- Les temps sont des médianes sur un ordinateur occupé. Il faut les mesurer de nouveau sur un ordinateur au repos.
+- Les deux échecs : « Who has Dune at the moment? » et « Marie Durand ne veut plus Germinal, enlève-la de la liste ».
+- Avec le modèle de classement, les jeux de réglage n'ont pas donné de meilleure justesse, et chaque réponse a pris 1,4 à 2 s de plus. Ce modèle reste facultatif.
+
+Pour mesurer de nouveau : `local-assistant bench tuning-fr --details`.

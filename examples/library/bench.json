@@ -1,0 +1,483 @@
+[
+  {
+    "name": "tuning-en",
+    "language": "en",
+    "use": "tuning",
+    "cases": [
+      {
+        "request": "Extend the loan of Dune for Marie Durand by 10 days",
+        "action": "extend_loan",
+        "values": {
+          "loanId": "l-1",
+          "days": 10
+        }
+      },
+      {
+        "request": "Do we have a book by Ursula Le Guin?",
+        "action": "list_books"
+      },
+      {
+        "request": "Paul Martin brought Germinal back",
+        "action": "return_book",
+        "values": {
+          "loanId": "l-2"
+        }
+      },
+      {
+        "request": "Which loans are late?",
+        "action": "list_loans",
+        "values": {
+          "late": true
+        }
+      },
+      {
+        "request": "Register Tom Baker, tom@example.test",
+        "action": "add_member",
+        "values": {
+          "name": "Tom Baker",
+          "email": "tom@example.test"
+        }
+      },
+      {
+        "request": "Lend Emma to Paul Martin for 14 days",
+        "action": "lend_book",
+        "values": {
+          "bookId": "b-4",
+          "memberId": "m-3",
+          "days": 14
+        }
+      },
+      {
+        "request": "Delete the book Frankenstein",
+        "action": "delete_book",
+        "values": {
+          "bookId": "b-6"
+        }
+      },
+      {
+        "request": "Lend Emma to Marie",
+        "action": "lend_book",
+        "values": {
+          "bookId": "b-4",
+          "memberId": "m-2"
+        },
+        "answer": "Marie Lopez"
+      },
+      {
+        "request": "How long can a loan be extended?",
+        "action": null,
+        "documents": true
+      },
+      {
+        "request": "Remind Paul Martin that Germinal is late",
+        "action": "send_reminder",
+        "values": {
+          "loanId": "l-2"
+        }
+      },
+      {
+        "request": "Buy one more Germinal, we will have two",
+        "action": "update_copies",
+        "values": {
+          "bookId": "b-5",
+          "copies": 2
+        }
+      },
+      {
+        "request": "Put Marie Lopez on the waiting list for Dune",
+        "action": "reserve_book",
+        "values": {
+          "bookId": "b-1",
+          "memberId": "m-2"
+        }
+      },
+      {
+        "request": "Suspend Marie Durand, she lost three books",
+        "action": "suspend_member",
+        "values": {
+          "memberId": "m-1"
+        }
+      },
+      {
+        "request": "Lift the suspension of Aisha Khan",
+        "action": "restore_member",
+        "values": {
+          "memberId": "m-4"
+        }
+      },
+      {
+        "request": "What books by Zola do we have on the shelf?",
+        "action": "list_books"
+      },
+      {
+        "request": "Did anyone reserve Germinal?",
+        "action": "list_reservations"
+      },
+      {
+        "request": "Who has Dune at the moment?",
+        "action": "list_loans",
+        "values": {
+          "bookId": "b-1"
+        }
+      },
+      {
+        "request": "Is there a member called Khan?",
+        "action": "list_members"
+      },
+      {
+        "request": "Cancel the reservation of Marie Durand for Germinal",
+        "action": "cancel_reservation",
+        "values": {
+          "reservationId": "r-1"
+        }
+      },
+      {
+        "request": "On which days is the library closed?",
+        "action": null,
+        "documents": true
+      },
+      {
+        "request": "Add two copies of Persuasion by Jane Austen",
+        "action": "add_book",
+        "values": {
+          "title": "Persuasion",
+          "copies": 2
+        }
+      },
+      {
+        "request": "Correct the address of Marie Lopez: lopez@example.test",
+        "action": "update_email",
+        "values": {
+          "memberId": "m-2",
+          "email": "lopez@example.test"
+        }
+      }
+    ]
+  },
+  {
+    "name": "tuning-fr",
+    "language": "fr",
+    "use": "tuning",
+    "cases": [
+      {
+        "request": "Prolonge de 10 jours le prêt de Dune pour Marie Durand",
+        "action": "extend_loan",
+        "values": {
+          "loanId": "l-1",
+          "days": 10
+        }
+      },
+      {
+        "request": "A-t-on un livre d’Ursula Le Guin ?",
+        "action": "list_books"
+      },
+      {
+        "request": "Paul Martin a rapporté Germinal",
+        "action": "return_book",
+        "values": {
+          "loanId": "l-2"
+        }
+      },
+      {
+        "request": "Quels prêts sont en retard ?",
+        "action": "list_loans",
+        "values": {
+          "late": true
+        }
+      },
+      {
+        "request": "Inscris Tom Baker, tom@example.test",
+        "action": "add_member",
+        "values": {
+          "name": "Tom Baker",
+          "email": "tom@example.test"
+        }
+      },
+      {
+        "request": "Prête Emma à Paul Martin pour 14 jours",
+        "action": "lend_book",
+        "values": {
+          "bookId": "b-4",
+          "memberId": "m-3",
+          "days": 14
+        }
+      },
+      {
+        "request": "Supprime le livre Frankenstein",
+        "action": "delete_book",
+        "values": {
+          "bookId": "b-6"
+        }
+      },
+      {
+        "request": "Prête Emma à Marie",
+        "action": "lend_book",
+        "values": {
+          "bookId": "b-4",
+          "memberId": "m-2"
+        },
+        "answer": "Marie Lopez"
+      },
+      {
+        "request": "Combien coûte un livre rendu en retard ?",
+        "action": null,
+        "documents": true
+      },
+      {
+        "request": "Relance Paul Martin pour Germinal",
+        "action": "send_reminder",
+        "values": {
+          "loanId": "l-2"
+        }
+      },
+      {
+        "request": "Achète un Germinal de plus, on en aura deux",
+        "action": "update_copies",
+        "values": {
+          "bookId": "b-5",
+          "copies": 2
+        }
+      },
+      {
+        "request": "Mets Marie Lopez sur la liste d’attente de Dune",
+        "action": "reserve_book",
+        "values": {
+          "bookId": "b-1",
+          "memberId": "m-2"
+        }
+      },
+      {
+        "request": "Suspends Marie Durand, elle a perdu trois livres",
+        "action": "suspend_member",
+        "values": {
+          "memberId": "m-1"
+        }
+      },
+      {
+        "request": "Lève la suspension d’Aisha Khan",
+        "action": "restore_member",
+        "values": {
+          "memberId": "m-4"
+        }
+      },
+      {
+        "request": "Quels livres de Zola avons-nous en rayon ?",
+        "action": "list_books"
+      },
+      {
+        "request": "Quelqu’un a-t-il réservé Germinal ?",
+        "action": "list_reservations"
+      },
+      {
+        "request": "Qui a Dune en ce moment ?",
+        "action": "list_loans",
+        "values": {
+          "bookId": "b-1"
+        }
+      },
+      {
+        "request": "Y a-t-il un membre qui s’appelle Khan ?",
+        "action": "list_members"
+      },
+      {
+        "request": "Annule la réservation de Marie Durand pour Germinal",
+        "action": "cancel_reservation",
+        "values": {
+          "reservationId": "r-1"
+        }
+      },
+      {
+        "request": "Quels jours la bibliothèque est-elle fermée ?",
+        "action": null,
+        "documents": true
+      },
+      {
+        "request": "Ajoute deux exemplaires de Persuasion de Jane Austen",
+        "action": "add_book",
+        "values": {
+          "title": "Persuasion",
+          "copies": 2
+        }
+      },
+      {
+        "request": "Corrige l’adresse de Marie Lopez : lopez@example.test",
+        "action": "update_email",
+        "values": {
+          "memberId": "m-2",
+          "email": "lopez@example.test"
+        }
+      }
+    ]
+  },
+  {
+    "name": "held-out-en",
+    "language": "en",
+    "use": "held-out",
+    "cases": [
+      {
+        "request": "Aisha Khan is allowed to borrow again",
+        "action": "restore_member",
+        "values": {
+          "memberId": "m-4"
+        }
+      },
+      {
+        "request": "Paul Martin wants Dune as soon as a copy is free, keep it for him",
+        "action": "reserve_book",
+        "values": {
+          "bookId": "b-1",
+          "memberId": "m-3"
+        }
+      },
+      {
+        "request": "We received two more copies of Emma, that makes five",
+        "action": "update_copies",
+        "values": {
+          "bookId": "b-4",
+          "copies": 5
+        }
+      },
+      {
+        "request": "Change Paul Martin's email to paul@example.test",
+        "action": "update_email",
+        "values": {
+          "memberId": "m-3",
+          "email": "paul@example.test"
+        }
+      },
+      {
+        "request": "Block Paul Martin, he never brings his books back",
+        "action": "suspend_member",
+        "values": {
+          "memberId": "m-3"
+        }
+      },
+      {
+        "request": "Who is waiting for Germinal?",
+        "action": "list_reservations"
+      },
+      {
+        "request": "Marie Durand no longer wants Germinal, take her off the list",
+        "action": "cancel_reservation",
+        "values": {
+          "reservationId": "r-1"
+        }
+      },
+      {
+        "request": "Add The Hobbit by J. R. R. Tolkien",
+        "action": "add_book",
+        "values": {
+          "title": "The Hobbit"
+        }
+      },
+      {
+        "request": "How do I get into the map room?",
+        "action": null,
+        "documents": true
+      },
+      {
+        "request": "What must Marie Lopez give back, and when?",
+        "action": "list_loans",
+        "values": {
+          "memberId": "m-2"
+        }
+      },
+      {
+        "request": "Give me an overview of the library in figures",
+        "action": "read_statistics"
+      },
+      {
+        "request": "Give Marie Lopez one more week for The Left Hand of Darkness",
+        "action": "extend_loan",
+        "values": {
+          "loanId": "l-3",
+          "days": 7
+        }
+      }
+    ]
+  },
+  {
+    "name": "held-out-fr",
+    "language": "fr",
+    "use": "held-out",
+    "cases": [
+      {
+        "request": "Aisha Khan a de nouveau le droit d’emprunter",
+        "action": "restore_member",
+        "values": {
+          "memberId": "m-4"
+        }
+      },
+      {
+        "request": "Paul Martin veut Dune dès qu’un exemplaire est libre, garde-le pour lui",
+        "action": "reserve_book",
+        "values": {
+          "bookId": "b-1",
+          "memberId": "m-3"
+        }
+      },
+      {
+        "request": "On a reçu deux Emma de plus, ça fait cinq exemplaires",
+        "action": "update_copies",
+        "values": {
+          "bookId": "b-4",
+          "copies": 5
+        }
+      },
+      {
+        "request": "La nouvelle adresse de Paul Martin est paul@example.test",
+        "action": "update_email",
+        "values": {
+          "memberId": "m-3",
+          "email": "paul@example.test"
+        }
+      },
+      {
+        "request": "Bloque Paul Martin, il ne rend jamais ses livres",
+        "action": "suspend_member",
+        "values": {
+          "memberId": "m-3"
+        }
+      },
+      {
+        "request": "Qui attend Germinal ?",
+        "action": "list_reservations"
+      },
+      {
+        "request": "Marie Durand ne veut plus Germinal, enlève-la de la liste",
+        "action": "cancel_reservation",
+        "values": {
+          "reservationId": "r-1"
+        }
+      },
+      {
+        "request": "Ajoute Bilbo le Hobbit de J. R. R. Tolkien",
+        "action": "add_book"
+      },
+      {
+        "request": "Comment entrer dans la salle des cartes ?",
+        "action": null,
+        "documents": true
+      },
+      {
+        "request": "Que doit rendre Marie Lopez, et quand ?",
+        "action": "list_loans",
+        "values": {
+          "memberId": "m-2"
+        }
+      },
+      {
+        "request": "Fais-moi un bilan chiffré de la bibliothèque",
+        "action": "read_statistics"
+      },
+      {
+        "request": "Donne une semaine de plus à Marie Lopez pour The Left Hand of Darkness",
+        "action": "extend_loan",
+        "values": {
+          "loanId": "l-3",
+          "days": 7
+        }
+      }
+    ]
+  }
+]

@@ -19,7 +19,7 @@ These short trials removed the main risks before the real development. Date: 31 
 - On the sentence tried, the meaning and ranking models put the right action last, with both libraries. The word search and the example sentences are therefore necessary.
 - The published Rust library does not know EmbeddingGemma 2 yet. The trial uses an exact version of its development branch.
 
-Code: `trials/models`.
+Code: [`trials/models`](https://github.com/pasquelin/local-assistant/tree/511ed4bdd3e2b8f7dc95a9d5356c5c5abbb84541/trials/models).
 
 ## 2. Correct a value in the approval card
 
@@ -32,7 +32,7 @@ Code: `trials/models`.
 
 Not tried: a client without forms, and a request stopped while the card is open.
 
-Code: `trials/approval`.
+Code: [`trials/approval`](https://github.com/pasquelin/local-assistant/tree/511ed4bdd3e2b8f7dc95a9d5356c5c5abbb84541/trials/approval).
 
 ## 3. Load a LoRA trained elsewhere
 
@@ -49,4 +49,22 @@ Code: `trials/approval`.
 - A first training, with a step five times larger, gave broken sentences.
 - Recent converters of llama.cpp join some tables of the model. The model file and the LoRA must use the same layout.
 
-Code: `trials/models/src/bin/lora.rs`, and the training in [local-assistant-training](https://github.com/pasquelin/local-assistant-training).
+Code: [`lora.rs`](https://github.com/pasquelin/local-assistant/blob/511ed4bdd3e2b8f7dc95a9d5356c5c5abbb84541/trials/models/src/bin/lora.rs), and the training in [local-assistant-training](https://github.com/pasquelin/local-assistant-training).
+
+## 4. The complete engine
+
+**Result: 66 requests right out of 68.** The engine finds the action, fills the values, asks for approval and answers, with the models by default.
+
+| Set | Right | First text | Whole answer |
+|---|---|---|---|
+| Tuning, French | 22 of 22 | 6.4 s | 6.6 s |
+| Tuning, English | 21 of 22 | 5.9 s | 6.3 s |
+| Held-out, French | 11 of 12 | 6.8 s | 7.3 s |
+| Held-out, English | 12 of 12 | 6.5 s | 6.9 s |
+
+- The held-out sets were measured one time, after the tuning.
+- The times are medians on a busy computer. They must be measured again on an idle one.
+- The two failures: "Who has Dune at the moment?", and "Marie Durand ne veut plus Germinal, enlève-la de la liste".
+- With the ranking model, the tuning sets gave no better accuracy, and each answer took 1.4 to 2 s more. This model stays optional.
+
+To measure again: `local-assistant bench tuning-en --details`.

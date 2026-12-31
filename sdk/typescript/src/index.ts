@@ -1,0 +1,270 @@
+import { type ChildProcess, spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { Readable, Writable } from 'node:stream'
+
+import {
+  type ClientConnection,
+  type CreateElicitationResponse,
+  type McpServer as ServerMessage,
+  type NewSessionResponse,
+  PROTOCOL_VERSION,
+  RequestError,
+  type SessionUpdate,
+  client,
+  methods,
+  ndJsonStream,
+} from '@agentclientprotocol/sdk'
+
+import type { Approval, AssistantEvent, Json, McpServer, Model, Options, Progress, Values } from './types.ts'
+
+export type * from './types.ts'
+
+const APPLICATION = 'local-assistant/application'
+const APPROVAL = 'local-assistant/approval'
+const PROBLEMS = 'local-assistant/problems'
+/** Time given to the program to free its memory before it is killed. */
+const CLOSE_TIME = 3_000
+
+/** The models chosen in the settings are not on this computer: ask the person, then download. */
+export class MissingModels extends Error {
+  readonly models: Model[]
+  constructor(models: Model[]) {
+    super(`missing models: ${models.map(model => model.id).join(', ')}`)
+    this.name = 'MissingModels'
+    this.models = models
+  }
+}
+
+const isObject = (value: unknown): value is { [name: string]: unknown } =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+const parsed = <T>(params: unknown): T => params as T
+
+const serverOf = (server: McpServer): ServerMessage => {
+  const pairs = (values: { [name: string]: string } = {}) =>
+    Object.entries(values).map(([name, value]) => ({ name, value }))
+  return 'command' in server
+    ? { name: server.name, command: server.command, args: server.args ?? [], env: pairs(server.env) }
+    : { type: 'http', name: server.name, url: server.url, headers: pairs(server.headers) }
+}
+
+/** The assistant of one application, in its own program. */
+export class LocalAssistant {
+  readonly #options: Options
+  readonly #child: ChildProcess
+  readonly #link: ClientConnection
+  #session: NewSessionResponse | null = null
+  #isBusy = false
+  /** Closes the card or the question when the request stops. */
+  #turn = new AbortController()
+
+  private constructor(options: Options, child: ChildProcess, link: ClientConnection) {
+    this.#options = options
+    this.#child = child
+    this.#link = link
+  }
+
+  /** Starts the program. The models open later, with `open`. */
+  static async start(options: Options): Promise<LocalAssistant> {
+    const settings = options.settings ? ['--settings', JSON.stringify(options.settings)] : []
+    const child = spawn(options.program, [...settings, 'acp'], { stdio: ['pipe', 'pipe', 'inherit'] })
+    // Resolves on start, rejects if the program does not exist.
+    await once(child, 'spawn')
+    // The error of a link cut on close: `closed` already tells it.
+    child.stdin.on('error', () => {})
+    let assistant: LocalAssistant
+    const link = client({ name: 'local-assistant-sdk' })
+      .onRequest(methods.client.elicitation.create, ({ params }) => assistant.#show(params))
+      .onRequest('_local-assistant/run', parsed<{ action: string; values: Values }>, ({ params }) =>
+        assistant.#run(params.action, params.values),
+      )
+      .onNotification(methods.client.session.update, ({ params }) => assistant.#tell(params.update))
+      .onNotification('_local-assistant/models/progress', parsed<Progress>, ({ params }) =>
+        options.onProgress?.(params),
+      )
+      .onNotification('_local-assistant/forgotten', parsed<{ count: number }>, ({ params }) =>
+        options.onEvent?.({ type: 'forgotten', count: params.count }),
+      )
+      .connect(ndJsonStream(Writable.toWeb(child.stdin), Readable.toWeb(child.stdout)))
+    assistant = new LocalAssistant(options, child, link)
+    try {
+      await link.agent.request(methods.agent.initialize, {
+        protocolVersion: PROTOCOL_VERSION,
+        clientCapabilities: { elicitation: { form: {} } },
+      })
+    } catch (error) {
+      await assistant.close()
+      throw error
+    }
+    return assistant
+  }
+
+  /**
+   * Opens the models, and starts an empty conversation. Throws `MissingModels` if one is absent.
+   * Gives the MCP servers that do not answer: the others work.
+   */
+  async open(): Promise<string[]> {
+    const { application, mcpServers = [] } = this.#options
+    try {
+      this.#session = await this.#link.agent.request(methods.agent.session.new, {
+        cwd: process.cwd(),
+        mcpServers: mcpServers.map(serverOf),
+        _meta: { [APPLICATION]: application },
+      })
+      const problems = this.#session._meta?.[PROBLEMS]
+      return Array.isArray(problems) ? problems.map(String) : []
+    } catch (error) {
+      if (error instanceof RequestError && isObject(error.data) && Array.isArray(error.data.missingModels)) {
+        throw new MissingModels(error.data.missingModels)
+      }
+      throw error
+    }
+  }
+
+  /** Answers a request. The text arrives piece by piece in `onEvent`. */
+  async ask(request: string): Promise<'done' | 'stopped' | 'tooLong'> {
+    const sessionId = this.#opened()
+    if (this.#isBusy) throw new Error('a request is already in progress')
+    this.#isBusy = true
+    this.#turn = new AbortController()
+    try {
+      const { stopReason } = await this.#link.agent.request(methods.agent.session.prompt, {
+        sessionId,
+        prompt: [{ type: 'text', text: request }],
+      })
+      if (stopReason === 'cancelled') return 'stopped'
+      return stopReason === 'end_turn' ? 'done' : 'tooLong'
+    } finally {
+      this.#isBusy = false
+    }
+  }
+
+  /** Stops the request in progress, and closes its card. */
+  async stop(): Promise<void> {
+    this.#turn.abort()
+    if (this.#session) {
+      await this.#link.agent.notify(methods.agent.session.cancel, { sessionId: this.#session.sessionId })
+    }
+  }
+
+  /** Changes the conversation model, and keeps the conversation. */
+  async useModel(id: string): Promise<void> {
+    await this.#link.agent.request(methods.agent.session.setConfigOption, {
+      sessionId: this.#opened(),
+      configId: 'model',
+      value: id,
+    })
+  }
+
+  async models(): Promise<Model[]> {
+    return this.#models('list', {})
+  }
+
+  /** Downloads a model, or the rest of it. `onProgress` receives the bytes. */
+  async downloadModel(id: string): Promise<Model[]> {
+    return this.#models('download', { id })
+  }
+
+  async stopDownload(id: string): Promise<void> {
+    await this.#link.agent.notify('_local-assistant/models/stop', { id })
+  }
+
+  async removeModel(id: string): Promise<Model[]> {
+    return this.#models('remove', { id })
+  }
+
+  /** Stops the program: the conversation is erased and the memory is free. */
+  async close(): Promise<void> {
+    this.#turn.abort()
+    this.#link.close()
+    if (this.#child.exitCode !== null || this.#child.signalCode !== null) return
+    const ended = once(this.#child, 'exit')
+    this.#child.stdin?.end()
+    const kill = setTimeout(() => this.#child.kill('SIGKILL'), CLOSE_TIME)
+    await ended
+    clearTimeout(kill)
+  }
+
+  async #models(command: string, params: { id?: string }): Promise<Model[]> {
+    const answer = await this.#link.agent.request<{ models: Model[] }>(
+      `_local-assistant/models/${command}`,
+      params,
+    )
+    return answer.models
+  }
+
+  #opened(): string {
+    if (!this.#session) throw new Error('call open() first')
+    return this.#session.sessionId
+  }
+
+  async #run(action: string, values: Values): Promise<{ text: string; isError: boolean }> {
+    try {
+      const answer = await this.#options.run(action, values)
+      return { text: typeof answer === 'string' ? answer : JSON.stringify(answer ?? null), isError: false }
+    } catch (error) {
+      return { text: error instanceof Error ? error.message : String(error), isError: true }
+    }
+  }
+
+  async #show(params: { message: string; _meta?: { [name: string]: unknown } | null; requestedSchema?: unknown }): Promise<CreateElicitationResponse> {
+    const { signal } = this.#turn
+    // The card of a stopped request can arrive after the stop.
+    if (signal.aborted) return { action: 'decline' }
+    try {
+      const approval = params._meta?.[APPROVAL] as Approval | undefined
+      const content = approval
+        ? await this.#options.approve(approval, signal)
+        : await this.#answer(params.message, params.requestedSchema, signal)
+      // A card answered after the stop is not a yes.
+      if (content && !signal.aborted) return { action: 'accept', content: simple(content) }
+    } catch (error) {
+      this.#options.onError?.(error)
+    }
+    return { action: 'decline' }
+  }
+
+  async #answer(question: string, schema: unknown, signal: AbortSignal): Promise<Values | null> {
+    const properties = isObject(schema) && isObject(schema.properties) ? schema.properties : {}
+    const own = isObject(properties.answer) ? properties.answer : {}
+    const choices = Array.isArray(own.enum) ? own.enum.map(String) : []
+    const answer = await this.#options.ask({ question, choices }, signal)
+    return answer === null ? null : { answer }
+  }
+
+  #tell(update: SessionUpdate): void {
+    const event = eventOf(update)
+    if (event) this.#options.onEvent?.(event)
+  }
+}
+
+/** A form carries only simple values: a card never lets correct the others. */
+const simple = (values: Values) =>
+  Object.fromEntries(
+    Object.entries(values).filter(
+      (entry): entry is [string, string | number | boolean] =>
+        ['string', 'number', 'boolean'].includes(typeof entry[1]),
+    ),
+  )
+
+const eventOf = (update: SessionUpdate): AssistantEvent | null => {
+  switch (update.sessionUpdate) {
+    case 'agent_message_chunk':
+      return update.content.type === 'text' ? { type: 'text', text: update.content.text } : null
+    case 'tool_call': {
+      const input = isObject(update.rawInput) ? update.rawInput : {}
+      return {
+        type: 'started',
+        id: update.toolCallId,
+        title: update.title,
+        isChange: update.kind === 'edit',
+        ...(typeof input.action === 'string' && { action: input.action }),
+        values: (input.values ?? null) as Json,
+      }
+    }
+    case 'tool_call_update':
+      return { type: 'ended', id: update.toolCallId, isDone: update.status === 'completed' }
+    default:
+      return null
+  }
+}

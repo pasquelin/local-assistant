@@ -2,16 +2,20 @@
 
 [English](../en/tests.md) · **Français**
 
-## Trois sortes d'essais
+## Quatre sortes d'essais
 
 | Essai | Modèle réel | Quand |
 |---|---|---|
 | Tests du code | Non | À chaque changement |
 | Banc de choix | Oui | Avant un changement de recherche, de texte ou de modèle |
 | Banc de conversation | Oui | Avant une version |
+| Essai d'une application d'exemple | Oui | Après un changement du SDK ou du protocole |
 
 - **Banc de choix** : une demande et ses actions justes. Il mesure si l'assistant prend la bonne.
 - **Banc de conversation** : un scénario complet sur l'application d'exemple. Il mesure le résultat, les questions et les accords.
+- **Application d'exemple** : `npm test` dans `examples/electron` emploie la vraie fenêtre. Il corrige une carte, arrête une demande, puis en lance une autre.
+
+Chaque SDK a ses tests sans modèle dans `sdk/<langage>/test`, et une petite application dans `examples/`. Toutes emploient la même bibliothèque fictive.
 
 Les tests du code emploient un **faux modèle** : il donne des réponses écrites à l'avance, erreurs comprises. Des échanges enregistrés, sans aucun secret, remplacent les services en ligne.
 
@@ -29,7 +33,8 @@ Chaque langue a ses propres jeux. Les jeux d'une application restent dans son d�
 
 ## Ce que chaque mesure écrit
 
-Justesse, présence de la bonne action dans la liste, durée médiane, durée à 95 %, mémoire, modèles et réglages.
+`local-assistant bench` écrit la justesse, le nombre d'étapes, le temps médian avant le premier texte, le temps médian de la réponse et le temps d'ouverture.
+Une demande est juste si l'action attendue est exécutée, avec les valeurs attendues, et si rien d'autre ne change.
 Une durée se mesure sur un ordinateur au repos.
 
 ## Entraîner un modèle

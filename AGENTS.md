@@ -22,6 +22,11 @@ A generic, reusable local assistant. Read `docs/en/architecture.md` and `docs/en
 ## Checks
 
 - `node scripts/check-docs.mjs`: links, and one page per language.
+- `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`.
+- In `sdk/typescript`: `npm run build`, then `npm test` (needs `cargo build` first).
+- In `examples/electron`: `npm test` after a change of the SDK, the protocol or the example (needs the models).
+- A new SDK comes with its tests in `sdk/<language>/test`, and a small application in `examples/` with the fictional library.
+- Before a change of search, text or model: `cargo run --release -- bench tuning-en tuning-fr`.
 
 ## Style
 

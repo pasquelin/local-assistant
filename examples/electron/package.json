@@ -1,0 +1,9 @@
+{
+  "name": "local-assistant-electron-example",
+  "private": true,
+  "type": "module",
+  "main": "main.mjs",
+  "scripts": { "start": "electron .", "test": "electron test/window.mjs" },
+  "dependencies": { "local-assistant": "file:../../sdk/typescript" },
+  "devDependencies": { "electron": "^45.0.0" }
+}

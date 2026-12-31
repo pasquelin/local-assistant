@@ -2,82 +2,106 @@
 
 [English](../en/settings.md) · **Français**
 
-Ceci est une proposition. Chaque réglage a une valeur par défaut : un fichier vide doit suffire.
+Chaque réglage a une valeur par défaut : un fichier vide suffit. Un réglage inconnu ou faux est refusé au démarrage.
 
 ## Où ils vivent
 
 Du plus faible au plus fort :
 
 1. la valeur par défaut du moteur ;
-2. les réglages de l'application, écrits par son développeur ;
-3. les réglages de la personne, sur son ordinateur ;
-4. les options d'une commande du terminal.
+2. les réglages de l'application, donnés avec `--settings` par son développeur ;
+3. les réglages de la personne, dans `settings.json` ;
+4. les options d'une commande du terminal : `--set search.shown=4`.
 
-Une application peut **verrouiller** un réglage. La personne ne peut alors pas le changer, et voit qui l'a verrouillé.
+`local-assistant settings` montre la place du fichier, chaque valeur et son origine.
+
+```json
+{
+  "language": "fr",
+  "models": { "conversation": "qwen3.5-4b" },
+  "conversation": { "reasoningTokens": 200 }
+}
+```
+
+Une application peut **verrouiller** un réglage, ou un groupe entier : `"locked": ["approval", "models.folder"]`.
+La personne ne peut alors pas le changer, et voit que l'application l'a verrouillé.
 
 ## Modèles
 
-| Réglage | Défaut proposé | Effet |
+| Réglage | Défaut | Effet |
 |---|---|---|
-| `models.conversation` | Qwen3.5 4B | Modèle qui comprend et répond |
-| `models.meaning` | EmbeddingGemma 2 | Modèle qui compare le sens |
-| `models.ranking` | Qwen3 Reranker 0.6B | Relecture ; `null` la supprime |
-| `models.folder` | Dossier de l'application | Où sont les fichiers |
-| `models.source` | Adresse de l'éditeur | D'où viennent les fichiers |
-| `models.idleMinutes` | À choisir | Temps sans demande avant de libérer la mémoire |
+| `models.conversation` | `qwen3.5-4b` | Modèle qui comprend et répond |
+| `models.meaning` | `embeddinggemma-2` | Modèle qui compare le sens ; `null` le retire |
+| `models.ranking` | `null` | Relecture des premières actions, par exemple avec `qwen3-reranker-0.6b` |
+| `models.folder` | Dossier de données de la personne | Où sont les fichiers |
+| `models.lora` | `null` | Petit ajout entraîné pour l'application |
 
-Un modèle est décrit par son nom, sa licence, son adresse, sa taille et son empreinte SHA-256. Un fichier d'une autre empreinte est refusé.
+Le modèle de relecture est facultatif : dans nos mesures, il était plus lent, et pas meilleur.
 
-## Modèle en ligne
+### Ajouter un modèle
 
-| Réglage | Défaut proposé | Effet |
-|---|---|---|
-| `online.allowed` | Non | L'application permet un modèle en ligne |
-| `online.enabled` | Non | La personne l'a activé, après un avertissement |
-| `online.provider` | Vide | `claude` ou `openai-compatible` |
-| `online.model` | Vide | Modèle employé pour la conversation |
-| `online.address` | Adresse du fournisseur | Autre serveur qui emploie le format OpenAI |
-| `online.key` | Vide | Nom de la clé enregistrée, jamais la clé |
+Écris `models.json` dans le dossier des modèles. Une entrée dont l'`id` est connu le remplace.
 
-Les modèles de sens et de relecture restent locaux.
+```json
+[
+  {
+    "id": "mon-modele",
+    "role": "conversation",
+    "name": "Mon modèle",
+    "publisher": "Quelqu'un",
+    "license": "Apache-2.0",
+    "file": "mon-modele.gguf",
+    "url": "https://example.test/mon-modele.gguf",
+    "sha256": "64 lettres hexadécimales",
+    "bytes": 2740937888
+  }
+]
+```
+
+Un fichier d'une autre empreinte est refusé et effacé. D'une autre taille, il compte comme absent.
+
+### Charger un LoRA
+
+```json
+{
+  "models": {
+    "lora": { "file": "/chemin/bibliotheque.gguf", "sha256": "…", "modelSha256": "…", "scale": 1 }
+  }
+}
+```
+
+`modelSha256` est l'empreinte du modèle employé pour l'entraînement. Avec un autre modèle, le LoRA est refusé.
 
 ## Conversation
 
-| Réglage | Défaut proposé | Effet |
+| Réglage | Défaut | Effet |
 |---|---|---|
-| `language` | Langue du système, sinon anglais | Langue des règles, des outils et des réponses |
-| `conversation.reasoningTokens` | 300 | Réflexion permise ; 0 la supprime |
+| `language` | Langue du système, sinon anglais | Langue des règles, des outils et des réponses : `en` ou `fr` |
+| `conversation.reasoningTokens` | 100 | Réflexion permise à chaque étape ; 0 la supprime |
 | `conversation.contextTokens` | 16 384 | Mémoire de la conversation |
-| `conversation.turnTokens` | 1 500 | Texte écrit par le modèle pour toute la demande, étapes comprises |
+| `conversation.turnTokens` | 3 000 | Texte écrit par le modèle pour toute la demande, étapes comprises |
 | `conversation.instructions` | Vide | Consignes ajoutées par l'application |
-| `conversation.history` | Effacée à la fermeture | Garde ou non la conversation |
-| `conversation.maxCalls` | À choisir | Appels d'outil permis pour une demande |
-| `conversation.toolAnswerLength` | À choisir | Longueur d'une réponse d'outil avant la coupe |
+| `conversation.maxCalls` | 12 | Appels d'outil permis pour une demande |
+| `conversation.toolAnswerLength` | 6 000 | Caractères d'une réponse d'outil sur une page |
+
+La conversation reste en mémoire. Elle est effacée quand le programme se ferme.
 
 ## Recherche
 
-| Réglage | Défaut proposé | Effet |
+| Réglage | Défaut | Effet |
 |---|---|---|
-| `search.candidates` | 20, en cours de mesure | Actions données au modèle qui choisit |
-| `search.reread` | 20 | Actions lues une seconde fois |
+| `search.shown` | 6 | Actions données au modèle qui choisit |
+| `search.reread` | 20 | Actions lues une seconde fois, avec un modèle de relecture |
 
 ## Accords
 
-| Réglage | Défaut proposé | Effet |
+| Réglage | Défaut | Effet |
 |---|---|---|
-| `approval.read` | Jamais demandé | Lire une donnée |
-| `approval.write` | Toujours demandé | Modifier une donnée |
-| `approval.final` | Toujours demandé, verrouillé | Action sans retour possible |
-| `approval.unattended` | Refuser | Réponse quand personne ne peut donner l'accord, par exemple dans un script |
+| `approval.read` | `allow` | Lire une donnée ; `ask` montre une carte |
+| `approval.write` | `ask` | Modifier une donnée ; `allow` ne montre aucune carte |
 
-## Serveurs MCP
+Une action dangereuse demande toujours l'accord. Aucun réglage ne le retire.
 
-Voir [MCP](mcp.md).
+## Prévu
 
-## Journal
-
-| Réglage | Défaut proposé | Effet |
-|---|---|---|
-| `log.level` | Erreurs | Détail du journal |
-| `log.content` | Non | Écrit aussi les demandes et les réponses |
-| `log.maxSize`, `log.maxDays` | À choisir | Taille et âge avant d'effacer le journal |
+Ces réglages n'existent pas encore : modèles en ligne (`online.*`), conversations gardées, journal.

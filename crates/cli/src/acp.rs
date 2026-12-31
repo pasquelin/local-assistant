@@ -1,0 +1,864 @@
+//! Serves one application on the standard input and output, with the Agent Client Protocol.
+//! The application executes its actions and shows the cards: the engine only asks.
+use std::{
+    collections::{BTreeMap, HashMap},
+    sync::{
+        Arc, Mutex, MutexGuard, PoisonError,
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+    },
+    time::Duration,
+};
+
+use agent_client_protocol::{
+    Agent, Client, Error, JsonRpcNotification, JsonRpcRequest, JsonRpcResponse, Stdio,
+    v1::{
+        ConnectionTo, Responder,
+        schema::{
+            AgentCapabilities, CancelNotification, ContentBlock, ContentChunk,
+            CreateElicitationRequest, ElicitationAction, ElicitationFormMode, ElicitationSchema,
+            ElicitationSessionScope, Implementation, InitializeRequest, InitializeResponse,
+            McpCapabilities, McpServer, NewSessionRequest, NewSessionResponse, PermissionOption,
+            PermissionOptionKind, PromptRequest, PromptResponse, RequestPermissionOutcome,
+            RequestPermissionRequest, SessionConfigOption, SessionConfigOptionValue,
+            SessionConfigSelectOption, SessionId, SessionNotification, SessionUpdate,
+            SetSessionConfigOptionRequest, SetSessionConfigOptionResponse, StopReason, ToolCall,
+            ToolCallContent, ToolCallStatus, ToolCallUpdate, ToolCallUpdateFields, ToolKind,
+        },
+    },
+};
+use local_assistant_core::{
+    Application, Approval, ApprovalReply, Assistant, AssistantError, Event, Host, Language,
+    ModelError, Question, Stop, shown,
+    values::{Values, plain},
+};
+use local_assistant_models::{ModelCard, Role};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
+use tokio::runtime::Handle;
+
+use crate::{
+    config::Config,
+    desk::{card_lines, now, on_one_line},
+    engine::{self, Chosen},
+    mcp::{self, Server, Servers},
+};
+
+/// Description of the application, in the `_meta` of `session/new`.
+const APPLICATION: &str = "local-assistant/application";
+/// Whole approval card, in the `_meta` of the form.
+const APPROVAL: &str = "local-assistant/approval";
+const MODEL: &str = "model";
+const ANSWER: &str = "answer";
+/// A stop is seen at this rhythm while a card is open.
+const WATCH: Duration = Duration::from_millis(50);
+
+/// Asks the application to execute one of its actions.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonRpcRequest)]
+#[request(method = "_local-assistant/run", response = RunResponse)]
+#[serde(rename_all = "camelCase")]
+struct RunRequest {
+    session_id: SessionId,
+    action: String,
+    values: Values,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, JsonRpcResponse)]
+#[serde(rename_all = "camelCase")]
+struct RunResponse {
+    text: String,
+    #[serde(default)]
+    is_error: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, JsonRpcRequest)]
+#[request(method = "_local-assistant/models/list", response = ModelsResponse)]
+struct ListModels {}
+
+#[derive(Clone, Debug, Serialize, Deserialize, JsonRpcRequest)]
+#[request(method = "_local-assistant/models/download", response = ModelsResponse)]
+struct DownloadModel {
+    id: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, JsonRpcNotification)]
+#[notification(method = "_local-assistant/models/stop")]
+struct StopDownload {
+    id: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, JsonRpcRequest)]
+#[request(method = "_local-assistant/models/remove", response = ModelsResponse)]
+struct RemoveModel {
+    id: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, JsonRpcNotification)]
+#[notification(method = "_local-assistant/models/progress")]
+struct Progress {
+    id: String,
+    present: u64,
+    bytes: u64,
+}
+
+/// The person must know that the assistant does not remember everything.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonRpcNotification)]
+#[notification(method = "_local-assistant/forgotten")]
+#[serde(rename_all = "camelCase")]
+struct Forgotten {
+    session_id: SessionId,
+    count: usize,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, JsonRpcResponse)]
+struct ModelsResponse {
+    models: Vec<ModelState>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ModelState {
+    id: String,
+    role: Role,
+    name: String,
+    publisher: String,
+    license: String,
+    bytes: u64,
+    is_present: bool,
+    /// The settings use this model.
+    is_chosen: bool,
+}
+
+type Connection = ConnectionTo<Client>;
+
+fn failure(error: impl std::fmt::Display) -> Error {
+    Error::internal_error().data(error.to_string())
+}
+
+fn refused(reason: impl Into<Value>) -> Error {
+    Error::invalid_params().data(reason.into())
+}
+
+/// A thread that stopped in the middle must not block the next request.
+fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
+    value.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The conversation in progress. There is one: the models take most of the memory.
+struct Session {
+    id: SessionId,
+    assistant: Mutex<Assistant>,
+    servers: Servers,
+    /// Stop of the request in progress.
+    turn: Mutex<Option<Stop>>,
+    model: Mutex<String>,
+}
+
+struct Service {
+    config: Config,
+    session: Mutex<Option<Arc<Session>>>,
+    count: AtomicUsize,
+    has_forms: AtomicBool,
+    downloads: Mutex<HashMap<String, Stop>>,
+}
+
+/// One request. The conversation is free again when it ends, even after a failure.
+struct Turn {
+    session: Arc<Session>,
+    stop: Stop,
+}
+
+impl Drop for Turn {
+    fn drop(&mut self) {
+        *lock(&self.session.turn) = None;
+    }
+}
+
+impl Session {
+    /// Reserves the conversation for one request. A stop can arrive as soon as this returns.
+    fn begin(self: Arc<Self>) -> Result<Turn, Error> {
+        let mut turn = lock(&self.turn);
+        if turn.is_some() {
+            return Err(refused("a request is already in progress"));
+        }
+        let stop = turn.insert(Stop::default()).clone();
+        drop(turn);
+        Ok(Turn {
+            session: self,
+            stop,
+        })
+    }
+
+    fn stop(&self) {
+        if let Some(stop) = lock(&self.turn).as_ref() {
+            stop.stop();
+        }
+    }
+}
+
+impl Service {
+    /// The application is closed: nothing must continue.
+    fn close(&self) {
+        let session = lock(&self.session).take();
+        if let Some(session) = session {
+            session.stop();
+        }
+        lock(&self.downloads).values().for_each(Stop::stop);
+    }
+
+    fn session(&self, id: &SessionId) -> Result<Arc<Session>, Error> {
+        lock(&self.session)
+            .clone()
+            .filter(|session| session.id == *id)
+            .ok_or_else(|| refused("this session is closed"))
+    }
+
+    fn models(&self) -> Result<ModelsResponse, Error> {
+        let chosen =
+            Chosen::new(&self.config.catalog, &self.config.layered.settings).map_err(failure)?;
+        let models = self
+            .config
+            .catalog
+            .models()
+            .iter()
+            .map(|model| ModelState {
+                id: model.id.clone(),
+                role: model.role,
+                name: model.name.clone(),
+                publisher: model.publisher.clone(),
+                license: model.license.clone(),
+                bytes: model.bytes,
+                is_present: self.config.store.is_present(model),
+                is_chosen: chosen.all().any(|own| own.id == model.id),
+            })
+            .collect();
+        Ok(ModelsResponse { models })
+    }
+
+    /// The conversation models on the computer: the person can change during a session.
+    fn options(&self, current: &str) -> Vec<SessionConfigOption> {
+        let models: Vec<_> = self
+            .config
+            .catalog
+            .models()
+            .iter()
+            .filter(|model| model.role == Role::Conversation && self.config.store.is_present(model))
+            .map(|model| SessionConfigSelectOption::new(model.id.clone(), model.name.clone()))
+            .collect();
+        vec![SessionConfigOption::select(
+            MODEL,
+            "Model",
+            current.to_string(),
+            models,
+        )]
+    }
+
+    fn open(&self, request: NewSessionRequest) -> Result<NewSessionResponse, Error> {
+        let own = request
+            .meta
+            .as_ref()
+            .and_then(|meta| meta.get(APPLICATION))
+            .cloned();
+        let servers = request
+            .mcp_servers
+            .into_iter()
+            .filter_map(server_of)
+            .collect::<BTreeMap<_, _>>();
+        let mut application: Application = match own {
+            Some(own) => serde_json::from_value(own).map_err(|error| refused(error.to_string()))?,
+            None if servers.is_empty() => {
+                return Err(refused(format!(
+                    "give _meta[\"{APPLICATION}\"] or an MCP server"
+                )));
+            }
+            None => engine::unnamed(),
+        };
+        let mut missing = self.models()?.models;
+        missing.retain(|model| model.is_chosen && !model.is_present);
+        if !missing.is_empty() {
+            return Err(refused(json!({ "missingModels": missing })));
+        }
+        // The former conversation frees its memory before the new one opens.
+        let old = lock(&self.session).take();
+        if let Some(old) = old {
+            old.stop();
+            // Waits for the end of its request.
+            drop(lock(&old.assistant));
+        }
+        let mut connected =
+            Handle::current().block_on(mcp::connect(servers, self.config.language()));
+        // The card describes the action of the application: the same one must run.
+        for action in &application.actions {
+            connected.servers.forget(&action.id);
+        }
+        application.extend(connected.actions);
+        let assistant = engine::open(&self.config, application).map_err(failure)?;
+        let id = SessionId::new(format!(
+            "session-{}",
+            self.count.fetch_add(1, Ordering::Relaxed)
+        ));
+        let model = self.config.layered.settings.models.conversation.clone();
+        let options = self.options(&model);
+        *lock(&self.session) = Some(Arc::new(Session {
+            id: id.clone(),
+            assistant: Mutex::new(assistant),
+            servers: connected.servers,
+            turn: Mutex::default(),
+            model: Mutex::new(model),
+        }));
+        let problems: Vec<_> = connected.problems.iter().map(|text| shown(text)).collect();
+        let problems = Map::from_iter([("local-assistant/problems".into(), json!(problems))]);
+        Ok(NewSessionResponse::new(id)
+            .config_options(options)
+            .meta(problems))
+    }
+
+    fn prompt(
+        &self,
+        request: PromptRequest,
+        turn: Turn,
+        link: &Connection,
+    ) -> Result<PromptResponse, Error> {
+        let Turn { session, stop } = &turn;
+        let texts: Vec<_> = request
+            .prompt
+            .iter()
+            .filter_map(|block| match block {
+                ContentBlock::Text(text) => Some(text.text.as_str()),
+                _ => None,
+            })
+            .collect();
+        let mut person = Remote {
+            link,
+            session,
+            stop: stop.clone(),
+            has_forms: self.has_forms.load(Ordering::Relaxed),
+            language: self.config.language(),
+            calls: 0,
+        };
+        let answer = lock(&session.assistant).ask(&texts.join("\n"), &mut person, stop);
+        match answer {
+            Ok(_) => Ok(PromptResponse::new(StopReason::EndTurn)),
+            Err(AssistantError::Stopped) => Ok(PromptResponse::new(StopReason::Cancelled)),
+            Err(AssistantError::TooLong) => Ok(PromptResponse::new(StopReason::MaxTurnRequests)),
+            Err(error) => Err(failure(error)),
+        }
+    }
+
+    fn set(
+        &self,
+        request: SetSessionConfigOptionRequest,
+    ) -> Result<SetSessionConfigOptionResponse, Error> {
+        let session = self.session(&request.session_id)?;
+        let SessionConfigOptionValue::ValueId { value } = request.value else {
+            return Err(refused("unknown option"));
+        };
+        let id = value.to_string();
+        if request.config_id.to_string() != MODEL {
+            return Err(refused("unknown option"));
+        }
+        let model = engine::chosen(&self.config.catalog, &id, Role::Conversation)
+            .map_err(|error| refused(error.to_string()))?;
+        if !self.config.store.is_present(model) {
+            return Err(refused("this model is not on this computer"));
+        }
+        let Ok(mut assistant) = session.assistant.try_lock() else {
+            return Err(refused("a request is already in progress"));
+        };
+        let mut open = |id: &str| -> anyhow::Result<()> {
+            let model = self.config.catalog.get(id)?;
+            Ok(assistant.switch(|| {
+                engine::open_talk(&self.config, model)
+                    .map_err(|error| ModelError::Other(format!("{error:#}")))
+            })?)
+        };
+        let mut current = lock(&session.model);
+        if let Err(error) = open(&id) {
+            // The person keeps an assistant that answers.
+            open(&current).map_err(failure)?;
+            return Err(failure(error));
+        }
+        current.clone_from(&id);
+        Ok(SetSessionConfigOptionResponse::new(self.options(&id)))
+    }
+
+    fn model(&self, id: &str) -> Result<&ModelCard, Error> {
+        let model = self.config.catalog.get(id);
+        model.map_err(|error| refused(error.to_string()))
+    }
+
+    fn download(&self, id: &str, link: &Connection) -> Result<ModelsResponse, Error> {
+        let model = self.model(id)?;
+        let stop = Stop::default();
+        {
+            let mut downloads = lock(&self.downloads);
+            if downloads.contains_key(id) {
+                return Err(refused("this download is already in progress"));
+            }
+            downloads.insert(id.to_string(), stop.clone());
+        }
+        let mut shown = 0;
+        let done = self.config.store.download(model, &stop, &mut |present| {
+            // One message per hundredth: enough for a progress bar.
+            if present * 100 / model.bytes.max(1) > shown {
+                shown = present * 100 / model.bytes.max(1);
+                let progress = Progress {
+                    id: id.to_string(),
+                    present,
+                    bytes: model.bytes,
+                };
+                let _ = link.send_notification(progress);
+            }
+        });
+        lock(&self.downloads).remove(id);
+        done.map_err(failure)?;
+        self.models()
+    }
+
+    fn remove(&self, id: &str) -> Result<ModelsResponse, Error> {
+        let model = self.model(id)?;
+        self.config.store.remove(model).map_err(failure)?;
+        self.models()
+    }
+}
+
+/// The application gives its servers with their values: nothing is replaced here.
+fn server_of(server: McpServer) -> Option<(String, Server)> {
+    match server {
+        McpServer::Stdio(own) => Some((
+            own.name,
+            Server::Command {
+                command: own.command.to_string_lossy().into_owned(),
+                args: own.args,
+                env: own
+                    .env
+                    .into_iter()
+                    .map(|own| (own.name, own.value))
+                    .collect(),
+            },
+        )),
+        McpServer::Http(own) => Some((
+            own.name,
+            Server::Http {
+                url: own.url,
+                headers: own
+                    .headers
+                    .into_iter()
+                    .map(|own| (own.name, own.value))
+                    .collect(),
+            },
+        )),
+        _ => None,
+    }
+}
+
+/// The person, behind the application.
+struct Remote<'a> {
+    link: &'a Connection,
+    session: &'a Session,
+    stop: Stop,
+    has_forms: bool,
+    language: Language,
+    calls: usize,
+}
+
+/// One value of a card, in the few types that a form accepts.
+fn property(label: &str, value: &Value, schema: &Map<String, Value>) -> Value {
+    let kind = match value {
+        Value::Bool(_) => "boolean",
+        Value::Number(number) if number.is_i64() || number.is_u64() => {
+            // A length of 2 stays a number if the action accepts 2.5.
+            if schema.get("type") == Some(&json!("number")) {
+                "number"
+            } else {
+                "integer"
+            }
+        }
+        Value::Number(_) => "number",
+        _ => "string",
+    };
+    let mut own = json!({ "type": kind, "title": on_one_line(label), "default": value });
+    // A form accepts fewer limits than a JSON Schema. The engine checks the value again after it.
+    let whole = |value: &Value| value.as_i64().map(Value::from);
+    for (name, limit) in schema {
+        let limit = match (name.as_str(), kind) {
+            ("description", _) => limit.is_string().then(|| limit.clone()),
+            ("minimum" | "maximum", "integer") => whole(limit),
+            ("minimum" | "maximum", "number") => limit.is_number().then(|| limit.clone()),
+            ("minLength" | "maxLength", "string") => whole(limit),
+            ("enum", "string") => limit.as_array().map(|all| {
+                all.iter()
+                    .filter(|choice| choice.is_string())
+                    .cloned()
+                    .collect()
+            }),
+            _ => None,
+        };
+        if let Some(limit) = limit {
+            own[name] = limit;
+        }
+    }
+    own
+}
+
+fn form(properties: Map<String, Value>) -> Result<ElicitationSchema, Error> {
+    let required: Vec<_> = properties.keys().collect();
+    serde_json::from_value(
+        json!({ "type": "object", "required": required, "properties": properties }),
+    )
+    .map_err(failure)
+}
+
+impl Remote<'_> {
+    /// Waits for the application, or for the stop of the person.
+    fn wait<T>(&self, answer: impl Future<Output = Result<T, Error>>) -> Result<T, Error> {
+        Handle::current().block_on(async {
+            tokio::select! {
+                answer = answer => answer,
+                () = async { while !self.stop.is_stopped() { tokio::time::sleep(WATCH).await } } => {
+                    Err(refused("stopped"))
+                }
+            }
+        })
+    }
+
+    fn tell(&self, update: SessionUpdate) {
+        // A closed application is seen at the next question.
+        let _ = self
+            .link
+            .send_notification(SessionNotification::new(self.session.id.clone(), update));
+    }
+
+    fn show(
+        &self,
+        text: String,
+        properties: Map<String, Value>,
+        meta: Map<String, Value>,
+    ) -> Result<Option<Values>, Error> {
+        let scope = ElicitationSessionScope::new(self.session.id.clone());
+        let mode = ElicitationFormMode::new(scope, form(properties)?);
+        let request = CreateElicitationRequest::new(mode, text).meta(meta);
+        let reply = self.wait(self.link.send_request(request).block_task())?;
+        // Without a clear yes, the answer is no.
+        let ElicitationAction::Accept(accepted) = reply.action else {
+            return Ok(None);
+        };
+        let content =
+            serde_json::to_value(accepted.content.unwrap_or_default()).map_err(failure)?;
+        Ok(content.as_object().cloned())
+    }
+
+    /// For an application without forms: yes or no, without correction.
+    fn permit(
+        &self,
+        approval: &Approval,
+        text: String,
+        meta: Map<String, Value>,
+    ) -> Result<bool, Error> {
+        let fields = ToolCallUpdateFields::new()
+            .title(on_one_line(&approval.action))
+            .content(vec![ToolCallContent::from(text)]);
+        let options = vec![
+            PermissionOption::new("accept", "✓", PermissionOptionKind::AllowOnce),
+            PermissionOption::new("refuse", "✗", PermissionOptionKind::RejectOnce),
+        ];
+        let call = ToolCallUpdate::new(self.call(), fields);
+        let request =
+            RequestPermissionRequest::new(self.session.id.clone(), call, options).meta(meta);
+        let reply = self.wait(self.link.send_request(request).block_task())?;
+        Ok(match reply.outcome {
+            RequestPermissionOutcome::Selected(chosen) => chosen.option_id.to_string() == "accept",
+            _ => false,
+        })
+    }
+
+    fn call(&self) -> String {
+        format!("call-{}", self.calls)
+    }
+}
+
+impl Host for Remote<'_> {
+    fn run(&mut self, action: &str, values: &Values) -> Result<String, String> {
+        if self.session.servers.has(action) {
+            return self.session.servers.run(action, values);
+        }
+        let request = RunRequest {
+            session_id: self.session.id.clone(),
+            action: action.to_string(),
+            values: values.clone(),
+        };
+        // Not cut by a stop: the person must know if the change is done.
+        let answer = Handle::current()
+            .block_on(self.link.send_request(request).block_task())
+            .map_err(|error| error.to_string())?;
+        if answer.is_error {
+            Err(answer.text)
+        } else {
+            Ok(answer.text)
+        }
+    }
+
+    fn approve(&mut self, approval: &Approval) -> ApprovalReply {
+        let meta = Map::from_iter([(APPROVAL.to_string(), json!(approval))]);
+        let reply = if self.has_forms {
+            let properties = approval
+                .fields
+                .iter()
+                .map(|field| {
+                    (
+                        field.name.clone(),
+                        property(&field.label, &field.value, &field.schema),
+                    )
+                })
+                .collect();
+            self.show(
+                card_lines(approval, self.language, false).join("\n"),
+                properties,
+                meta,
+            )
+        } else {
+            self.permit(
+                approval,
+                card_lines(approval, self.language, true).join("\n"),
+                meta,
+            )
+            .map(|is_accepted| is_accepted.then(Values::new))
+        };
+        match reply {
+            Ok(Some(edits)) => ApprovalReply::Granted(edits),
+            Ok(None) | Err(_) => ApprovalReply::Refused,
+        }
+    }
+
+    fn ask(&mut self, question: &Question) -> Option<String> {
+        if !self.has_forms {
+            // The model then writes its question as its answer.
+            return None;
+        }
+        let mut own = json!({ "type": "string", "title": on_one_line(&question.question) });
+        if !question.choices.is_empty() {
+            own["enum"] = json!(question.choices);
+        }
+        let properties = Map::from_iter([(ANSWER.to_string(), own)]);
+        let reply = self
+            .show(question.question.clone(), properties, Map::new())
+            .ok()??;
+        reply
+            .get(ANSWER)
+            .map(plain)
+            .filter(|answer| !answer.trim().is_empty())
+    }
+
+    fn event(&mut self, event: Event) {
+        match event {
+            Event::Text(text) => {
+                self.tell(SessionUpdate::AgentMessageChunk(ContentChunk::new(
+                    text.into(),
+                )));
+            }
+            Event::Started(step) => {
+                self.calls += 1;
+                let kind = if step.is_change {
+                    ToolKind::Edit
+                } else {
+                    ToolKind::Read
+                };
+                let call = ToolCall::new(self.call(), on_one_line(&step.title))
+                    .kind(kind)
+                    .status(ToolCallStatus::InProgress)
+                    .raw_input(
+                        json!({ "tool": step.tool, "action": step.action, "values": step.values }),
+                    );
+                self.tell(SessionUpdate::ToolCall(call));
+            }
+            Event::Ended { is_done, answer } => {
+                let status = if is_done {
+                    ToolCallStatus::Completed
+                } else {
+                    ToolCallStatus::Failed
+                };
+                let fields = ToolCallUpdateFields::new()
+                    .status(status)
+                    .content(vec![ToolCallContent::from(answer)]);
+                self.tell(SessionUpdate::ToolCallUpdate(ToolCallUpdate::new(
+                    self.call(),
+                    fields,
+                )));
+            }
+            Event::Forgotten(count) => {
+                let session_id = self.session.id.clone();
+                let _ = self.link.send_notification(Forgotten { session_id, count });
+            }
+        }
+    }
+
+    fn now(&self) -> String {
+        now()
+    }
+}
+
+/// Works in its own thread: the connection stays free for the answers of the application.
+fn answer<T: JsonRpcResponse + Send + 'static>(
+    link: &Connection,
+    responder: Responder<T>,
+    work: impl FnOnce(&Connection) -> Result<T, Error> + Send + 'static,
+) -> Result<(), Error> {
+    let own = link.clone();
+    link.spawn(async move {
+        let done = tokio::task::spawn_blocking(move || work(&own)).await;
+        responder.respond_with_result(done.unwrap_or_else(|error| Err(failure(error))))
+    })
+}
+
+pub async fn serve(config: Config) -> anyhow::Result<()> {
+    let server = Arc::new(Service {
+        config,
+        session: Mutex::default(),
+        count: AtomicUsize::new(1),
+        has_forms: AtomicBool::new(false),
+        downloads: Mutex::default(),
+    });
+    macro_rules! with {
+        ($name:ident) => {
+            let $name = server.clone();
+        };
+    }
+    with!(first);
+    with!(opened);
+    with!(asked);
+    with!(stopped);
+    with!(changed);
+    with!(listed);
+    with!(downloaded);
+    with!(cut);
+    with!(removed);
+    let ended = Agent
+        .v1()
+        .name("local-assistant")
+        .on_receive_request(
+            async move |request: InitializeRequest, responder, _link| {
+                let capabilities = json!(request.client_capabilities);
+                let has_forms = capabilities
+                    .pointer("/elicitation/form")
+                    .is_some_and(|own| !own.is_null());
+                first.has_forms.store(has_forms, Ordering::Relaxed);
+                responder.respond(
+                    InitializeResponse::new(request.protocol_version)
+                        .agent_capabilities(
+                            AgentCapabilities::new()
+                                .mcp_capabilities(McpCapabilities::new().http(true)),
+                        )
+                        .agent_info(Implementation::new(
+                            "local-assistant",
+                            env!("CARGO_PKG_VERSION"),
+                        )),
+                )
+            },
+            agent_client_protocol::on_receive_request!(),
+        )
+        .on_receive_request(
+            async move |request: NewSessionRequest, responder, link: Connection| {
+                let server = opened.clone();
+                answer(&link, responder, move |_| server.open(request))
+            },
+            agent_client_protocol::on_receive_request!(),
+        )
+        .on_receive_request(
+            async move |request: PromptRequest, responder, link: Connection| {
+                let server = asked.clone();
+                let begun = server.session(&request.session_id).and_then(Session::begin);
+                answer(&link, responder, move |link| {
+                    server.prompt(request, begun?, link)
+                })
+            },
+            agent_client_protocol::on_receive_request!(),
+        )
+        .on_receive_request(
+            async move |request: SetSessionConfigOptionRequest, responder, link: Connection| {
+                let server = changed.clone();
+                answer(&link, responder, move |_| server.set(request))
+            },
+            agent_client_protocol::on_receive_request!(),
+        )
+        .on_receive_request(
+            async move |_: ListModels, responder: Responder<ModelsResponse>, _link| {
+                responder.respond_with_result(listed.models())
+            },
+            agent_client_protocol::on_receive_request!(),
+        )
+        .on_receive_request(
+            async move |request: DownloadModel, responder, link: Connection| {
+                let server = downloaded.clone();
+                answer(&link, responder, move |link| {
+                    server.download(&request.id, link)
+                })
+            },
+            agent_client_protocol::on_receive_request!(),
+        )
+        .on_receive_request(
+            async move |request: RemoveModel, responder: Responder<ModelsResponse>, _link| {
+                responder.respond_with_result(removed.remove(&request.id))
+            },
+            agent_client_protocol::on_receive_request!(),
+        )
+        .on_receive_notification(
+            async move |request: CancelNotification, _link| {
+                if let Ok(session) = stopped.session(&request.session_id) {
+                    session.stop();
+                }
+                Ok(())
+            },
+            agent_client_protocol::on_receive_notification!(),
+        )
+        .on_receive_notification(
+            async move |request: StopDownload, _link| {
+                if let Some(stop) = lock(&cut.downloads).get(&request.id) {
+                    stop.stop();
+                }
+                Ok(())
+            },
+            agent_client_protocol::on_receive_notification!(),
+        )
+        .connect_to(Stdio::new())
+        .await;
+    server.close();
+    Ok(ended?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_form_carries_any_schema_of_a_value() {
+        let own = |value, schema: Value| {
+            let schema = schema.as_object().cloned().unwrap_or_default();
+            property("Value", &value, &schema)
+        };
+        let size = own(
+            json!("short"),
+            json!({ "type": ["string", "null"], "enum": ["short", "long", null] }),
+        );
+        assert_eq!(size["enum"], json!(["short", "long"]));
+        let label = property("a\u{202e}\nb", &json!(""), &Map::new());
+        assert_eq!(label["title"], "a� ⏎ b");
+        let days = own(
+            json!(2),
+            json!({ "type": "integer", "minimum": 0.5, "maximum": 30 }),
+        );
+        assert_eq!((days.get("minimum"), &days["maximum"]), (None, &json!(30)));
+        let fields = [
+            ("size", size),
+            ("days", days),
+            ("urgent", own(json!(true), json!({}))),
+        ];
+        assert!(
+            form(
+                fields
+                    .map(|(name, own)| (name.to_string(), own))
+                    .into_iter()
+                    .collect()
+            )
+            .is_ok()
+        );
+    }
+}

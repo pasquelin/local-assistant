@@ -1,0 +1,13 @@
+:root { color-scheme: light dark; font: 15px/1.5 system-ui; }
+body { margin: 0; height: 100vh; display: flex; flex-direction: column; }
+main { flex: 1; overflow: auto; padding: 16px; display: grid; gap: 12px; align-content: start; }
+main p { margin: 0; white-space: pre-wrap; }
+main .person { justify-self: end; background: light-dark(#e5ecff, #26345c); padding: 8px 12px; border-radius: 12px; }
+main .step { opacity: 0.65; font-size: 13px; }
+form { padding: 12px 16px; display: flex; gap: 8px; border-top: 1px solid light-dark(#ddd, #444); }
+#card { flex-direction: column; }
+[hidden] { display: none !important; }
+input, button, select { font: inherit; padding: 6px 10px; }
+#request input { flex: 1; min-width: 0; }
+label { display: grid; gap: 4px; }
+.danger { color: light-dark(#b00020, #ff8a8a); }

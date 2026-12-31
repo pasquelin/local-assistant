@@ -4,10 +4,10 @@
 
 ### Un assistant IA local à mettre dans ton application. Il trouve la bonne action, demande l'accord, puis fait le travail.
 
-[![État](https://img.shields.io/badge/%C3%A9tat-conception-d97757)](docs/fr/decisions.md)
+[![État](https://img.shields.io/badge/%C3%A9tat-premi%C3%A8re%20version%20macOS-d97757)](docs/fr/decisions.md)
 [![Documents](https://github.com/pasquelin/local-assistant/actions/workflows/docs.yml/badge.svg?branch=main)](https://github.com/pasquelin/local-assistant/actions/workflows/docs.yml)
 [![Rust](https://img.shields.io/badge/engine-Rust-b7410e?logo=rust&logoColor=white)](https://www.rust-lang.org)
-[![MCP](https://img.shields.io/badge/MCP-client%20%2B%20serveur-2b2d30)](docs/fr/mcp.md)
+[![MCP](https://img.shields.io/badge/MCP-client-2b2d30)](docs/fr/mcp.md)
 [![Licence : MIT](https://img.shields.io/badge/licence-MIT-1e6fbf)](LICENSE)
 
 **[English](README.md)** · **Français**
@@ -18,7 +18,7 @@
 
 ---
 
-> **État : conception.** Aucune version n'est utilisable. Les documents décrivent la cible. Les choix ouverts sont dans les [décisions](docs/fr/decisions.md).
+> **État : première version, sur macOS avec une puce Apple.** Le moteur, le terminal, le SDK TypeScript et l'exemple Electron fonctionnent. Aucun programme prêt n'existe : [construis-le](docs/fr/terminal.md#installer). Les modèles en ligne, Windows et Linux viennent plus tard.
 
 ## Ce qu'il fait
 
@@ -36,11 +36,11 @@ Il fonctionne comme un agent de code dans un terminal, avec deux différences. I
 
 | Cible | Moyen | État |
 |---|---|---|
-| Terminal | Une commande, pour essayer et mesurer sans application | Prévu |
-| Electron | Un processus à part, relié à la fenêtre | Prévu |
-| Rust, Tauri | Un programme livré avec l'application | Prévu |
+| Terminal | Une commande, pour essayer et mesurer sans application | Fonctionne |
+| Electron | Un processus à part, relié à la fenêtre | Fonctionne |
+| Rust, Tauri | Un programme livré avec l'application, ou le moteur comme bibliothèque | Fonctionne comme bibliothèque |
 | Page web | Un service sur l'ordinateur ; WebAssembly à essayer | À l'étude |
-| Autres langages | De petits SDK sur un protocole commun | Prévu |
+| Autres langages | De petits SDK sur un protocole commun | TypeScript fonctionne |
 
 ## Ce que ton application apporte
 
@@ -58,6 +58,7 @@ Le moteur ne contient aucune donnée ni aucune règle d'une application.
 | But et limites | [Cadrage](docs/fr/scope.md) |
 | Parties du projet et leurs échanges | [Architecture](docs/fr/architecture.md) |
 | Tous les réglages | [Réglages](docs/fr/settings.md) |
+| Décrire une application, SDK, messages | [Relier une application](docs/fr/protocol.md) |
 | Employer des serveurs MCP, en fournir un | [MCP](docs/fr/mcp.md) |
 | Electron, Rust, web, autres langages | [Pilotes et SDK](docs/fr/drivers.md) |
 | Essayer l'assistant sans application | [Terminal](docs/fr/terminal.md) |

@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'" />
+  <title>Little Library</title>
+  <link rel="stylesheet" href="page.css" />
+  <main id="messages" aria-live="polite"></main>
+  <form id="card" hidden></form>
+  <form id="request">
+    <input name="text" aria-label="Request" placeholder="Extend the loan of Dune by 10 days" autocomplete="off" />
+    <button>Send</button>
+    <button type="button" id="stop" hidden>Stop</button>
+  </form>
+  <script src="page.js"></script>
+</html>

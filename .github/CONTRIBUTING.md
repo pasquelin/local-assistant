@@ -1,6 +1,6 @@
 # Contributing
 
-The project is in its design phase. The most useful contributions are opinions on the [open decisions](../docs/en/decisions.md).
+The first version runs on macOS with Apple silicon. Trials on Windows and Linux are very welcome. Open choices are in [decisions](../docs/en/decisions.md).
 
 ## Before you write
 
@@ -18,6 +18,12 @@ The project is in its design phase. The most useful contributions are opinions o
 
 ```bash
 node scripts/check-docs.mjs
+cargo fmt --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+(cd sdk/typescript && npm ci && npm run build && npm test)
 ```
+
+The measurement needs the models: `cargo run --release -- bench tuning-en tuning-fr`.
 
 By contributing, you accept the [MIT licence](../LICENSE) and the [code of conduct](CODE_OF_CONDUCT.md).
