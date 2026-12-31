@@ -11,4 +11,4 @@ default-run = "trial-models"
 llama-cpp-2 = { git = "https://github.com/utilityai/llama-cpp-rs", rev = "6edb00fcd64aae49e81687e9f1b3e8634a403e38", features = ["metal", "common"] }
 serde_json = "1"
 minijinja = { version = "2", features = ["json", "loop_controls"] }
-minijinja-contrib = { version = "2", features = ["pycompat"] }
+minijinja-contrib = { version = "3", features = ["pycompat"] }
