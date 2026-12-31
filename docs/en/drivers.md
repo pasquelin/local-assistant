@@ -11,7 +11,7 @@ Neither contains search, model or interface.
 | Target | Start | Exchange | Order |
 |---|---|---|---|
 | Terminal | Same program | Standard input and output | 1 |
-| Electron | Utility process | Internal messages | 1 |
+| Electron | Program shipped with the application | Standard input and output | 1 |
 | Rust, Tauri | Program shipped with the application | Standard input and output | 2 |
 | Web page | Service on the computer | Local WebSocket | 3 |
 
@@ -21,18 +21,15 @@ See [terminal](terminal.md). It is also the reference client: a new driver must 
 
 ## Electron
 
-- Models open outside the page. The `node-llama-cpp` library [crashes the application](https://node-llama-cpp.withcat.ai/guide/electron) if a page uses it.
+- The main process starts the assistant program. Models never open inside the application.
 - The page goes through the main process, which checks each message.
 - The application executes the actions with the session of the person. The assistant receives no token.
-- **To be proved first by a trial**: `node-llama-cpp` in a utility process. Its documentation speaks only of the main process.
 
 ## Rust and Tauri
 
-- The engine stays in TypeScript. A second engine in Rust would double the maintenance.
-- The application ships the assistant program and starts it. Tauri documents [this method with Node.js](https://v2.tauri.app/learn/sidecar-nodejs/).
+- The engine is written in Rust. An application can start the program, like Electron, or use the engine as a library.
+- The separate program is recommended: a model that stops does not close the application. Tauri documents [this method](https://v2.tauri.app/develop/sidecar/).
 - The driver stops this program when the application closes.
-- **To be proved by a trial**: one program that also contains the native part of `node-llama-cpp`.
-- If this trial fails, the application ships a folder: Node.js, the engine and the native part.
 
 ## Web
 
@@ -46,7 +43,7 @@ A page cannot start a program. Three ways exist:
 
 The service on the computer must require a token and refuse unknown pages. Without this, any visited site could command the assistant. See [security](security.md#local-service).
 
-WebAssembly is a different way to run the models, not a different assistant. To keep it possible, the conversation, the search and the approvals must not depend on Node.js. Only the model part changes.
+WebAssembly is a different way to run the models, not a different assistant. To keep it possible, the conversation, the search and the approvals must not depend on the computer (files, programs, network). Only the model part changes.
 
 ## SDKs for other languages
 

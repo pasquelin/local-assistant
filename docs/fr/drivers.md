@@ -11,7 +11,7 @@ Aucun des deux ne contient de recherche, de modèle ni d'interface.
 | Cible | Lancement | Échange | Ordre |
 |---|---|---|---|
 | Terminal | Même programme | Entrée et sortie standard | 1 |
-| Electron | Processus utilitaire | Messages internes | 1 |
+| Electron | Programme livré avec l'application | Entrée et sortie standard | 1 |
 | Rust, Tauri | Programme livré avec l'application | Entrée et sortie standard | 2 |
 | Page web | Service sur l'ordinateur | WebSocket local | 3 |
 
@@ -21,18 +21,15 @@ Voir le [terminal](terminal.md). C'est aussi le client de référence : un nouve
 
 ## Electron
 
-- Les modèles s'ouvrent hors de la page. La bibliothèque `node-llama-cpp` [arrête l'application](https://node-llama-cpp.withcat.ai/guide/electron) si une page l'emploie.
+- Le processus principal lance le programme de l'assistant. Les modèles ne s'ouvrent jamais dans l'application.
 - La page passe par le processus principal, qui contrôle chaque message.
 - L'application exécute les actions avec la session de la personne. L'assistant ne reçoit aucun jeton.
-- **À prouver en premier par un essai** : `node-llama-cpp` dans un processus utilitaire. Sa documentation parle seulement du processus principal.
 
 ## Rust et Tauri
 
-- Le moteur reste en TypeScript. Un second moteur en Rust doublerait l'entretien.
-- L'application livre le programme de l'assistant et le lance. Tauri documente [cette méthode avec Node.js](https://v2.tauri.app/learn/sidecar-nodejs/).
+- Le moteur est écrit en Rust. Une application peut lancer le programme, comme Electron, ou employer le moteur comme bibliothèque.
+- Le programme séparé est conseillé : un modèle qui s'arrête ne ferme pas l'application. Tauri documente [cette méthode](https://v2.tauri.app/develop/sidecar/).
 - Le pilote arrête ce programme quand l'application se ferme.
-- **À prouver par un essai** : un seul programme qui contient aussi la partie native de `node-llama-cpp`.
-- Si cet essai échoue, l'application livre un dossier : Node.js, le moteur et la partie native.
 
 ## Web
 
@@ -46,7 +43,7 @@ Une page ne peut pas lancer un programme. Trois voies existent :
 
 Le service sur l'ordinateur doit exiger un jeton et refuser les pages inconnues. Sinon, tout site visité pourrait commander l'assistant. Voir la [sécurité](security.md#service-local).
 
-WebAssembly est une autre façon de faire tourner les modèles, pas un autre assistant. Pour garder cette voie ouverte, la conversation, la recherche et les accords ne doivent pas dépendre de Node.js. Seule la partie des modèles change.
+WebAssembly est une autre façon de faire tourner les modèles, pas un autre assistant. Pour garder cette voie ouverte, la conversation, la recherche et les accords ne doivent pas dépendre de l'ordinateur (fichiers, programmes, réseau). Seule la partie des modèles change.
 
 ## SDK pour les autres langages
 

@@ -3,3 +3,4 @@ node_modules/
 *.part
 .env*
 .DS_Store
+target/

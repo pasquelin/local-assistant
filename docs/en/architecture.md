@@ -83,9 +83,22 @@ One model is not enough: a conversation model is too slow to compare a request w
 
 The conversation role can use an online model. The two others stay local.
 
+## Model manager
+
+It downloads, checks, deletes and changes the models, without knowing the conversation.
+
+- A setting chooses the usual model. The application can name another one for one request.
+- It also keeps the LoRA: small additions trained for one application. A LoRA works only with its own model; another one is refused.
+
+## Knowledge of the application (RAG)
+
+The application can give documents. The engine searches the right passage, with the same search as the actions, and gives it to the model. The answer names its source.
+
+A document gives knowledge. A LoRA changes a behaviour. The first never needs training.
+
 ## Protocol
 
-The open [Agent Client Protocol](https://agentclientprotocol.com) (ACP) already links applications to agents. It is the chosen protocol, if a short trial succeeds.
+The open [Agent Client Protocol](https://agentclientprotocol.com) (ACP) already links applications to agents. It is the chosen protocol, proved by a [trial](trials.md).
 
 | Need | In ACP |
 |---|---|
@@ -93,7 +106,7 @@ The open [Agent Client Protocol](https://agentclientprotocol.com) (ACP) already 
 | Ask for approval | Yes, with proposed answers |
 | Give MCP servers to the session | Yes |
 | Ask a question with a form | Yes, if the client announces it |
-| Correct a value in the approval card | With a [form](https://agentclientprotocol.com/protocol/v1/elicitation), if the client announces it; to be proved by a trial |
+| Correct a value in the approval card | With a [form](https://agentclientprotocol.com/protocol/v1/elicitation), if the client announces it |
 | Link by standard input and output | Yes |
 | Remote link (HTTP, WebSocket) | [Proposal](https://agentclientprotocol.com/rfds/streamable-http-websocket-transport), not final |
 
