@@ -4,7 +4,7 @@ use std::{
     num::NonZeroU32,
     path::{Path, PathBuf},
     sync::{
-        OnceLock,
+        Arc, Mutex, OnceLock,
         mpsc::{self, Receiver, Sender},
     },
     thread::{self, JoinHandle},
@@ -14,6 +14,7 @@ use llama_cpp_2::{
     context::{
         LlamaContext,
         params::{LlamaContextParams, LlamaPoolingType},
+        session::{LlamaStateSeqFlags, SeqState},
     },
     llama_backend::{LlamaBackend, LlamaBackendBuilder},
     llama_batch::LlamaBatch,
@@ -180,6 +181,7 @@ impl LlamaTalk {
                 model: &model,
                 context,
                 position: 0,
+                rules: None,
             };
             for job in jobs {
                 let end = writer.write(&job);
@@ -286,6 +288,8 @@ struct Writer<'a> {
     model: &'a LlamaModel,
     context: LlamaContext<'a>,
     position: usize,
+    /// The last rules read, and the memory of the model after them: they are never read twice.
+    rules: Option<(String, SeqState, usize)>,
 }
 
 impl Writer<'_> {
@@ -293,6 +297,15 @@ impl Writer<'_> {
         if job.is_new {
             self.context.clear_kv_cache();
             self.position = 0;
+            if let Some((rules, state, position)) = &self.rules
+                && *rules == job.prompt
+            {
+                if self.context.state_seq_set(state, 0).is_ok() {
+                    self.position = *position;
+                    return Ok((End::Finished, 0));
+                }
+                self.context.clear_kv_cache();
+            }
         }
         let vocab = self.model.vocab();
         let mut tokens = Vec::new();
@@ -309,6 +322,11 @@ impl Writer<'_> {
         }
         let mut last = self.read(&tokens)?;
         let Some(limits) = job.limits else {
+            // Without this copy the rules are read again: slower, but right.
+            let state = self.context.state_seq_get(0, LlamaStateSeqFlags::empty());
+            self.rules = state
+                .ok()
+                .map(|state| (job.prompt.clone(), state, self.position));
             return Ok((End::Finished, 0));
         };
         let mut sampler = LlamaSampler::greedy();
@@ -473,7 +491,7 @@ fn ask(worker: &Worker<Pooled>, texts: Vec<String>) -> Result<Vec<Vec<f32>>, Mod
 /// The model of meaning. Copies share the same model.
 #[derive(Clone)]
 pub struct LlamaMeaning {
-    worker: std::sync::Arc<std::sync::Mutex<Worker<Pooled>>>,
+    worker: Arc<Mutex<Worker<Pooled>>>,
     formats: Formats,
 }
 
@@ -482,7 +500,7 @@ impl LlamaMeaning {
         let (worker, opened) = pooled_worker(file, LlamaPoolingType::Unspecified);
         wait(&opened)?;
         Ok(Self {
-            worker: std::sync::Arc::new(std::sync::Mutex::new(worker)),
+            worker: Arc::new(Mutex::new(worker)),
             formats,
         })
     }
@@ -519,9 +537,10 @@ impl Meaning for LlamaMeaning {
     }
 }
 
-/// The model that reads the first results again.
+/// The model that reads the first results again. Copies share the same model.
+#[derive(Clone)]
 pub struct LlamaRank {
-    worker: Worker<Pooled>,
+    worker: Arc<Mutex<Worker<Pooled>>>,
     format: String,
 }
 
@@ -529,7 +548,10 @@ impl LlamaRank {
     pub fn open(file: PathBuf) -> Result<Self, ModelError> {
         let (worker, opened) = pooled_worker(file, LlamaPoolingType::Rank);
         let format = wait(&opened)?.unwrap_or_else(|| RANK_FORMAT.into());
-        Ok(Self { worker, format })
+        Ok(Self {
+            worker: Arc::new(Mutex::new(worker)),
+            format,
+        })
     }
 }
 
@@ -543,7 +565,8 @@ impl Rank for LlamaRank {
                     .replace("{document}", text)
             })
             .collect();
-        let scores = ask(&self.worker, texts)?;
+        let worker = self.worker.lock().map_err(failure)?;
+        let scores = ask(&worker, texts)?;
         Ok(scores
             .iter()
             .map(|score| score.first().copied().unwrap_or_default())

@@ -439,6 +439,27 @@ fn a_change_wanted_twice_shows_a_second_card() {
 }
 
 #[test]
+fn a_card_already_read_is_only_named() {
+    let mut trial = Trial::new(vec![Say("One."), Say("Two."), Say("Three.")]);
+    for request in ["Which loans are late?", "Which loans are late?"] {
+        trial.ask(request).unwrap();
+    }
+    trial.assistant.clear().unwrap();
+    trial.ask("Which loans are late?").unwrap();
+    let seen = trial.seen.lock().unwrap();
+    let cards: Vec<_> = seen
+        .iter()
+        .map(|(_, messages)| {
+            let Some(Message::Person(text)) = messages.last() else {
+                panic!("no request")
+            };
+            text.contains("list_loans (read)")
+        })
+        .collect();
+    assert_eq!(cards, [true, false, true]);
+}
+
+#[test]
 fn a_memory_that_stays_full_ends_the_request() {
     let mut settings = Settings::default();
     settings.conversation.tool_answer_length = 6_000;

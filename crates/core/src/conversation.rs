@@ -175,6 +175,11 @@ impl Assistant {
         self.talk.prepare(&self.transcript)
     }
 
+    /// Ends the conversation, and gives its model back for another one.
+    pub fn release(&mut self) -> Box<dyn Talk + Send> {
+        std::mem::replace(&mut self.talk, Box::new(Closed))
+    }
+
     /// Actions close to a text, as the model reads them.
     pub fn search(&mut self, request: &str) -> Result<String, ModelError> {
         self.tools.close_actions(request)
@@ -250,7 +255,7 @@ impl Assistant {
     /// The close actions go with the request: the model saves a search, so the answer comes sooner.
     fn message_of(&mut self, request: &str, host: &dyn Host) -> Result<String, ModelError> {
         let texts = self.tools.texts();
-        let actions = self.tools.close_actions(request)?;
+        let actions = self.tools.new_actions(request)?;
         let mut parts = vec![fill(texts.now, &[&host.now()])];
         if !actions.is_empty() {
             parts.push(format!("{}\n{actions}", texts.close_actions));
@@ -314,6 +319,7 @@ impl Assistant {
         };
         if count > 0 {
             self.transcript.epoch += 1;
+            self.tools.forget_cards();
         }
         count
     }

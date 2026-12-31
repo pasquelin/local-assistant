@@ -39,7 +39,7 @@ use tokio::runtime::Handle;
 use crate::{
     config::Config,
     desk::{card_lines, now, on_one_line},
-    engine::{self, Chosen},
+    engine::{self, Chosen, Opened},
     mcp::{self, Server, Servers},
 };
 
@@ -156,6 +156,8 @@ struct Session {
 struct Service {
     config: Config,
     session: Mutex<Option<Arc<Session>>>,
+    /// Models without a conversation, ready for the next one.
+    opened: Mutex<Opened>,
     count: AtomicUsize,
     has_forms: AtomicBool,
     downloads: Mutex<HashMap<String, Stop>>,
@@ -277,21 +279,36 @@ impl Service {
         if !missing.is_empty() {
             return Err(refused(json!({ "missingModels": missing })));
         }
-        // The former conversation frees its memory before the new one opens.
+        let mut opened = lock(&self.opened);
+        // The former conversation ends. Its model stays open, but keeps nothing of it.
         let old = lock(&self.session).take();
         if let Some(old) = old {
             old.stop();
             // Waits for the end of its request.
-            drop(lock(&old.assistant));
+            let talk = lock(&old.assistant).release();
+            if *lock(&old.model) == self.config.layered.settings.models.conversation {
+                opened.talk = Some(talk);
+            }
         }
-        let mut connected =
-            Handle::current().block_on(mcp::connect(servers, self.config.language()));
+        let runtime = Handle::current();
+        let (connected, models) = std::thread::scope(|scope| {
+            let connected =
+                scope.spawn(|| runtime.block_on(mcp::connect(servers, self.config.language())));
+            let models = opened.open(&self.config);
+            (connected.join(), models)
+        });
+        let mut connected = connected.map_err(|_| failure("the MCP servers stopped"))?;
+        models.map_err(failure)?;
         // The card describes the action of the application: the same one must run.
         for action in &application.actions {
             connected.servers.forget(&action.id);
         }
         application.extend(connected.actions);
-        let assistant = engine::open(&self.config, application).map_err(failure)?;
+        let assistant = opened.join(&self.config, application).map_err(|error| {
+            // A model that failed must not serve again.
+            *opened = Opened::default();
+            failure(error)
+        })?;
         let id = SessionId::new(format!(
             "session-{}",
             self.count.fetch_add(1, Ordering::Relaxed)
@@ -713,6 +730,7 @@ pub async fn serve(config: Config) -> anyhow::Result<()> {
     let server = Arc::new(Service {
         config,
         session: Mutex::default(),
+        opened: Mutex::default(),
         count: AtomicUsize::new(1),
         has_forms: AtomicBool::new(false),
         downloads: Mutex::default(),

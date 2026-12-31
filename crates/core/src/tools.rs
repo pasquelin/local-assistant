@@ -117,6 +117,8 @@ pub struct Toolbox {
     done: HashSet<String>,
     /// Changes already made that the model was told not to repeat: if it insists, the person decides.
     told: HashSet<String>,
+    /// Actions whose card is still in the memory of the model.
+    cards: HashSet<String>,
 }
 
 impl Toolbox {
@@ -141,6 +143,7 @@ impl Toolbox {
             pages: None,
             done: HashSet::new(),
             told: HashSet::new(),
+            cards: HashSet::new(),
         }
     }
 
@@ -149,6 +152,7 @@ impl Toolbox {
         self.memory = Memory::default();
         self.missing.clear();
         self.pages = None;
+        self.cards.clear();
     }
 
     /// A new request of the person: they can ask for the same change again.
@@ -366,14 +370,47 @@ impl Toolbox {
 
     /// Actions close to a text, as the model reads them.
     pub fn close_actions(&mut self, request: &str) -> Result<String, ModelError> {
-        let found = self.actions.find(request, self.shown)?;
+        let found = self.found(request)?;
         let cards: Vec<_> = found
-            .indexes
             .iter()
-            .filter_map(|index| self.application.actions.get(*index))
             .map(|action| self.shown_action(action))
             .collect();
         Ok(cards.join("\n\n"))
+    }
+
+    fn found(&mut self, request: &str) -> Result<Vec<Action>, ModelError> {
+        let found = self.actions.find(request, self.shown)?;
+        let actions = &self.application.actions;
+        Ok(found
+            .indexes
+            .iter()
+            .filter_map(|index| actions.get(*index).cloned())
+            .collect())
+    }
+
+    /// The same for a new request: a card that the model still has is only named.
+    pub fn new_actions(&mut self, request: &str) -> Result<String, ModelError> {
+        let found = self.found(request)?;
+        let (new, known): (Vec<_>, Vec<_>) = found
+            .iter()
+            .partition(|action| !self.cards.contains(&action.id));
+        let mut parts: Vec<_> = new.iter().map(|action| self.shown_action(action)).collect();
+        if !known.is_empty() {
+            let names: Vec<_> = known.iter().map(|action| action.id.as_str()).collect();
+            parts.push(format!(
+                "{} {}",
+                self.texts().known_actions,
+                names.join(", ")
+            ));
+        }
+        self.cards
+            .extend(new.iter().map(|action| action.id.clone()));
+        Ok(parts.join("\n\n"))
+    }
+
+    /// The memory of the model was cut: it can have lost the cards.
+    pub fn forget_cards(&mut self) {
+        self.cards.clear();
     }
 
     fn search(&mut self, request: &str) -> Result<String, Problem> {

@@ -18,7 +18,7 @@ use crate::{
     McpAction, ModelAction, TalkOptions,
     config::{Config, read_json},
     desk::{Runner, Script, Terminal, on_one_line},
-    engine::{self, Chosen},
+    engine::{self, Chosen, Opened},
     mcp::{self, Connected, Server, Servers, servers_in},
 };
 
@@ -103,9 +103,17 @@ pub fn talk(config: &Config, options: TalkOptions) -> anyhow::Result<()> {
             sizes.join("\n")
         );
     }
-    let (application, mut tools) = tools(config, options.application.as_deref())?;
+    // The models open while the servers of the person start.
+    let mut opened = Opened::default();
+    let (application, mut tools) = std::thread::scope(|scope| {
+        let models = scope.spawn(|| opened.open(config));
+        let tools = tools(config, options.application.as_deref());
+        let models = models.join();
+        models.unwrap_or_else(|_| bail!("the models stopped"))?;
+        tools
+    })?;
     let name = application.name.clone();
-    let mut assistant = engine::open(config, application)?;
+    let mut assistant = opened.join(config, application)?;
     if options.json {
         let mut script = Script {
             runner: &mut tools,
