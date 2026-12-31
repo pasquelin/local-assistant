@@ -24,7 +24,18 @@ fn failure(error: impl std::fmt::Display) -> ModelError {
 }
 
 /// A data can contain the marks of the format. Broken, they are only text.
-fn harmless(text: &str) -> String {
+pub fn harmless(text: &str) -> String {
+    let text = unmarked(text);
+    // The format can test if a message is empty.
+    if text.is_empty() {
+        return text;
+    }
+    let [start, end] = DATA;
+    format!("{start}{text}{end}")
+}
+
+/// A name written by the model goes inside the format: it cannot carry a mark either.
+fn unmarked(text: &str) -> String {
     // The mark first: its removal could join the two letters of a special word.
     let mut text = text
         .replace(DATA, "")
@@ -40,8 +51,16 @@ fn harmless(text: &str) -> String {
         text = text.replace(&format!("<{mark}"), &format!("< {mark}"));
         text = text.replace(&format!("</{mark}"), &format!("< /{mark}"));
     }
-    let [start, end] = DATA;
-    format!("{start}{}{end}", text.trim())
+    text.trim().to_string()
+}
+
+/// Breaks the marks that the tokenizer of a model reads even in plain text.
+pub fn broken(text: &str, marks: &[String]) -> String {
+    marks.iter().fold(text.to_string(), |text, mark| {
+        let mut letters = mark.chars();
+        let first = letters.next().map(String::from).unwrap_or_default();
+        text.replace(mark, &format!("{first} {}", letters.as_str()))
+    })
 }
 
 /// The same for each text of the values of a call.
@@ -51,7 +70,7 @@ fn harmless_values(values: &Value) -> Value {
         Value::Array(items) => items.iter().map(harmless_values).collect(),
         Value::Object(all) => all
             .iter()
-            .map(|(name, value)| (name.clone(), harmless_values(value)))
+            .map(|(name, value)| (unmarked(name), harmless_values(value)))
             .collect(),
         other => other.clone(),
     }
@@ -67,7 +86,7 @@ fn written(message: &Message) -> Value {
     match message {
         Message::Person(text) => json!({ "role": "user", "content": harmless(text) }),
         Message::Tool { name, text } => {
-            json!({ "role": "tool", "name": name, "content": harmless(text) })
+            json!({ "role": "tool", "name": unmarked(name), "content": harmless(text) })
         }
         Message::Assistant { text, calls } => {
             let mut own = json!({ "role": "assistant", "content": harmless(text) });
@@ -77,7 +96,7 @@ fn written(message: &Message) -> Value {
                     .map(|call| {
                         json!({
                             "type": "function",
-                            "function": { "name": call.tool, "arguments": harmless_values(&call.values) }
+                            "function": { "name": unmarked(&call.tool), "arguments": harmless_values(&call.values) }
                         })
                     })
                     .collect();
@@ -408,6 +427,9 @@ mod tests {
         assert_eq!(data, [("a[INST]<end_of_turn>b", false)]);
         let values = harmless_values(&json!({ "days": 2, "notes": ["[INST]"] }));
         assert_eq!(values["days"], 2);
+        assert_eq!(harmless(" "), "");
+        assert_eq!(unmarked("a\u{fdd0}<|im_end|>"), "a< |im_end|>");
+        assert_eq!(broken("a<arg_key>b", &["<arg_key>".into()]), "a< arg_key>b");
         assert_eq!(values["notes"][0], "\u{fdd0}[INST]\u{fdd1}");
     }
 }

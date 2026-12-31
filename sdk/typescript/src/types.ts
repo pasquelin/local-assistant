@@ -37,13 +37,16 @@ export type Approval = {
   action: string
   effect: string
   isFinal: boolean
+  /** Already made once for the same request: only a person can want it again. */
+  isRepeated: boolean
   /** Values to read. */
   lines: { label: string; value: string }[]
   /** Values that the person can correct. */
   fields: { name: string; label: string; value: Json; schema: { [name: string]: unknown } }[]
 }
 
-export type Question = { question: string; choices: string[] }
+/** Without choices, the person writes. With `isMultiple`, they can take several choices. */
+export type Question = { question: string; choices: string[]; isMultiple: boolean }
 
 export type Model = {
   id: string
@@ -77,8 +80,8 @@ export type Options = {
   run: (action: string, values: Values) => Promise<Json> | Json
   /** Shows the card. `null` refuses; the corrected values accept. An exception refuses. */
   approve: (approval: Approval, signal: AbortSignal) => Promise<Values | null>
-  /** Asks the person. `null` if they do not answer. */
-  ask: (question: Question, signal: AbortSignal) => Promise<string | null>
+  /** Asks the person, in one form. Gives the answers to each question, in the same order. `null` if they close it. */
+  ask: (questions: Question[], signal: AbortSignal) => Promise<string[][] | null>
   onEvent?: (event: AssistantEvent) => void
   /** Receives the exception of a card or a question. The answer is then no. */
   onError?: (error: unknown) => void

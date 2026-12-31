@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::bail;
 use local_assistant_core::{
-    Application, Assistant, Meaning, Rank, Settings, Talk,
+    Application, Assistant, Meaning, ModelError, Rank, Settings, Talk,
     conversation::{Closed, Models, SharedMeaning},
 };
 use local_assistant_models::{
@@ -184,6 +184,33 @@ pub fn open(config: &Config, application: Application) -> anyhow::Result<Assista
     let mut opened = Opened::default();
     opened.open(config)?;
     opened.join(config, application)
+}
+
+/// Changes the conversation model. If the new one does not open, the person keeps the former one.
+pub fn switch(
+    config: &Config,
+    assistant: &mut Assistant,
+    current: &mut String,
+    id: &str,
+) -> anyhow::Result<()> {
+    let mut open = |id: &str| -> anyhow::Result<()> {
+        let model = config.catalog.get(id)?;
+        Ok(assistant.switch(|| {
+            open_talk(config, model).map_err(|error| ModelError::Other(format!("{error:#}")))
+        })?)
+    };
+    if let Err(error) = open(id) {
+        open(current)?;
+        return Err(error);
+    }
+    *current = id.to_string();
+    Ok(())
+}
+
+/// The conversation models that the person can choose now.
+pub fn present(config: &Config) -> impl Iterator<Item = &ModelCard> {
+    let models = config.catalog.models().iter();
+    models.filter(|model| model.role == Role::Conversation && config.store.is_present(model))
 }
 
 /// A search without a conversation model.

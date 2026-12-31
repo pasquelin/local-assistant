@@ -15,12 +15,13 @@ import {
   ndJsonStream,
 } from '@agentclientprotocol/sdk'
 
-import type { Approval, AssistantEvent, Json, McpServer, Model, Options, Progress, Values } from './types.ts'
+import type { Approval, AssistantEvent, Json, McpServer, Model, Options, Progress, Question, Values } from './types.ts'
 
 export type * from './types.ts'
 
 const APPLICATION = 'local-assistant/application'
 const APPROVAL = 'local-assistant/approval'
+const QUESTIONS = 'local-assistant/questions'
 const PROBLEMS = 'local-assistant/problems'
 /** Time given to the program to free its memory before it is killed. */
 const CLOSE_TIME = 3_000
@@ -207,7 +208,7 @@ export class LocalAssistant {
     }
   }
 
-  async #show(params: { message: string; _meta?: { [name: string]: unknown } | null; requestedSchema?: unknown }): Promise<CreateElicitationResponse> {
+  async #show(params: { _meta?: { [name: string]: unknown } | null }): Promise<CreateElicitationResponse> {
     const { signal } = this.#turn
     // The card of a stopped request can arrive after the stop.
     if (signal.aborted) return { action: 'decline' }
@@ -215,7 +216,7 @@ export class LocalAssistant {
       const approval = params._meta?.[APPROVAL] as Approval | undefined
       const content = approval
         ? await this.#options.approve(approval, signal)
-        : await this.#answer(params.message, params.requestedSchema, signal)
+        : await this.#answer((params._meta?.[QUESTIONS] ?? []) as Question[], signal)
       // A card answered after the stop is not a yes.
       if (content && !signal.aborted) return { action: 'accept', content: simple(content) }
     } catch (error) {
@@ -224,12 +225,14 @@ export class LocalAssistant {
     return { action: 'decline' }
   }
 
-  async #answer(question: string, schema: unknown, signal: AbortSignal): Promise<Values | null> {
-    const properties = isObject(schema) && isObject(schema.properties) ? schema.properties : {}
-    const own = isObject(properties.answer) ? properties.answer : {}
-    const choices = Array.isArray(own.enum) ? own.enum.map(String) : []
-    const answer = await this.#options.ask({ question, choices }, signal)
-    return answer === null ? null : { answer }
+  async #answer(questions: Question[], signal: AbortSignal): Promise<Values | null> {
+    const answers = questions.length ? await this.#options.ask(questions, signal) : null
+    if (!answers) return null
+    const named = questions.map(({ isMultiple }, index) => {
+      const own = answers[index] ?? []
+      return [index ? `answer-${index + 1}` : 'answer', isMultiple ? own : (own[0] ?? '')]
+    })
+    return Object.fromEntries(named)
   }
 
   #tell(update: SessionUpdate): void {
@@ -242,8 +245,8 @@ export class LocalAssistant {
 const simple = (values: Values) =>
   Object.fromEntries(
     Object.entries(values).filter(
-      (entry): entry is [string, string | number | boolean] =>
-        ['string', 'number', 'boolean'].includes(typeof entry[1]),
+      (entry): entry is [string, string | number | boolean | string[]] =>
+        Array.isArray(entry[1]) || ['string', 'number', 'boolean'].includes(typeof entry[1]),
     ),
   )
 

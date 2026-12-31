@@ -37,6 +37,23 @@ fn marked(text: &str, is_refused: impl Fn(char) -> bool) -> String {
         .collect()
 }
 
+/// Two choices never look the same.
+fn readable(question: &Question) -> Question {
+    let mut choices: Vec<String> = Vec::new();
+    for choice in &question.choices {
+        let mut text = shown(choice);
+        while choices.contains(&text) {
+            text.push('�');
+        }
+        choices.push(text);
+    }
+    Question {
+        question: shown(&question.question),
+        choices,
+        is_multiple: question.is_multiple,
+    }
+}
+
 /// Between the engine and every interface: each text to display goes through it.
 pub(crate) struct Shown<'a>(pub &'a mut dyn Host);
 
@@ -78,22 +95,21 @@ impl Host for Shown<'_> {
         self.0.approve(&card)
     }
 
-    fn ask(&mut self, question: &Question) -> Option<String> {
-        let mut choices: Vec<String> = Vec::new();
-        for choice in &question.choices {
-            let mut text = shown(choice);
-            while choices.contains(&text) {
-                text.push('�');
-            }
-            choices.push(text);
-        }
-        let answer = self.0.ask(&Question {
-            question: shown(&question.question),
-            choices: choices.clone(),
-        })?;
+    fn ask(&mut self, questions: &[Question]) -> Option<Vec<Vec<String>>> {
+        let clean: Vec<Question> = questions.iter().map(readable).collect();
+        let answers = self.0.ask(&clean)?;
         // The model receives the exact choice, not the text that was shown.
-        let chosen = choices.iter().position(|choice| *choice == answer);
-        Some(chosen.map_or(answer, |index| question.choices[index].clone()))
+        let exact = |(index, own): (usize, Vec<String>)| -> Vec<String> {
+            let choices = clean.get(index).map_or(&[][..], |own| &own.choices);
+            own.into_iter()
+                .map(|answer| {
+                    let chosen = choices.iter().position(|choice| *choice == answer);
+                    chosen.map_or(answer, |chosen| questions[index].choices[chosen].clone())
+                })
+                .filter(|answer| !answer.trim().is_empty())
+                .collect()
+        };
+        Some(answers.into_iter().enumerate().map(exact).collect())
     }
 
     fn event(&mut self, event: Event) {
@@ -138,9 +154,9 @@ mod tests {
             self.card = approval.clone();
             ApprovalReply::Granted(Values::new())
         }
-        fn ask(&mut self, question: &Question) -> Option<String> {
-            self.choices.clone_from(&question.choices);
-            question.choices.last().cloned()
+        fn ask(&mut self, questions: &[Question]) -> Option<Vec<Vec<String>>> {
+            self.choices.clone_from(&questions[0].choices);
+            Some(vec![vec![self.choices[1].clone()]])
         }
         fn event(&mut self, event: Event) {
             self.events.push(event);
@@ -195,9 +211,10 @@ mod tests {
         let question = Question {
             question: "Which one?".into(),
             choices: vec!["Dune\u{202d}".into(), "Dune\u{202e}".into()],
+            is_multiple: false,
         };
-        let answer = Shown(&mut desk).ask(&question);
-        assert_eq!(answer.as_deref(), Some("Dune\u{202e}"));
+        let answer = Shown(&mut desk).ask(&[question]);
+        assert_eq!(answer, Some(vec![vec!["Dune\u{202e}".into()]]));
         assert_eq!(desk.choices, ["Dune�", "Dune��"]);
     }
 

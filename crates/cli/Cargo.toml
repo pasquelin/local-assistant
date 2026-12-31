@@ -12,6 +12,7 @@ agent-client-protocol = { version = "5.10", features = ["stdio"] }
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
 directories = "6"
+inquire = "0.9"
 jiff = "1"
 local-assistant-core.workspace = true
 local-assistant-library = { path = "../library" }

@@ -64,7 +64,7 @@ const assistant = await LocalAssistant.start({
   application,
   run: (action, values) => library.run(action, values),
   approve: (approval, signal) => showCard(approval, signal), // null refuses
-  ask: (question, signal) => showQuestion(question, signal),
+  ask: (questions, signal) => showForm(questions, signal), // null closes
   onEvent: event => event.type === 'text' && write(event.text),
 })
 try {
@@ -87,7 +87,7 @@ await assistant.close()
 | `session/prompt`, `session/cancel` | To the engine | Standard |
 | `session/set_config_option` | To the engine | Option `model`: identifier of a conversation model |
 | `_local-assistant/run` | To the application | `sessionId`, `action`, `values`. Answer: `text`, `isError` |
-| `elicitation/create` | To the application | Card or question. The whole card is in `_meta["local-assistant/approval"]` |
+| `elicitation/create` | To the application | Card or form of questions. The whole card is in `_meta["local-assistant/approval"]`, the questions in `_meta["local-assistant/questions"]` |
 | `session/request_permission` | To the application | Simple approval, if the application announced no form |
 | `_local-assistant/forgotten` | To the application | `count`: messages removed because the memory was full |
 | `_local-assistant/models/list` | To the engine | Answer: `models`, with `isPresent` and `isChosen` |

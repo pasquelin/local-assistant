@@ -79,12 +79,19 @@ assistant.onApproval(({ action, effect, isFinal, lines, fields }) => {
   )
 })
 
-assistant.onQuestion(({ question, choices }) => {
-  const input = choices.length
-    ? element('select', { name: 'answer' }, ...choices.map(choice => element('option', { value: choice, textContent: choice })))
-    : element('input', { name: 'answer', required: true })
-  showCard([element('label', {}, question, input)], form => form.get('answer'))
-})
+const answerOf = ({ choices, isMultiple }, index) => {
+  const name = `answer-${index}`
+  if (!choices.length) return element('input', { name, required: true })
+  const options = choices.map(choice => element('option', { value: choice, textContent: choice }))
+  return element('select', { name, multiple: isMultiple, required: true }, ...options)
+}
+
+assistant.onQuestions(questions =>
+  showCard(
+    questions.map((own, index) => element('label', {}, own.question, answerOf(own, index))),
+    form => questions.map((_, index) => form.getAll(`answer-${index}`)),
+  ),
+)
 assistant.onCloseCard(() => {
   card.hidden = true
 })

@@ -21,6 +21,7 @@ use llama_cpp_2::{
     model::{LlamaModel, params::LlamaModelParams},
     sampling::LlamaSampler,
     token::LlamaToken,
+    token_type::LlamaTokenAttr,
 };
 use local_assistant_core::{
     Meaning, ModelError, Rank, Stop, Talk,
@@ -29,7 +30,7 @@ use local_assistant_core::{
 
 use crate::{
     catalog::{Format, Formats},
-    chat::{ChatFormat, Reading, opens_reasoning, pieces},
+    chat::{ChatFormat, Reading, broken, harmless, opens_reasoning, pieces},
 };
 
 /// Every layer goes on the graphics processor when there is one.
@@ -123,6 +124,18 @@ fn open(file: &Path) -> Result<LlamaModel, ModelError> {
         .map_err(|error| failure(format!("{} does not open: {error}", file.display())))
 }
 
+/// The marks that this model declares itself. The tokenizer reads them even in plain text.
+fn marks_of(model: &LlamaModel) -> Vec<String> {
+    let vocab = model.vocab();
+    vocab
+        .tokens()
+        .filter(|token| vocab.attr(*token).contains(LlamaTokenAttr::UserDefined))
+        .filter_map(|token| Some(vocab.text(token)?.to_str().ok()?.to_string()))
+        // The others are only spaces and usual words.
+        .filter(|text| text.len() > 2 && text.starts_with(['<', '[']))
+        .collect()
+}
+
 /// A LoRA, already checked, and its strength.
 #[derive(Clone, Debug)]
 pub struct LoraFile {
@@ -182,6 +195,7 @@ impl LlamaTalk {
                 context,
                 position: 0,
                 rules: None,
+                marks: marks_of(&model),
             };
             for job in jobs {
                 let end = writer.write(&job);
@@ -290,6 +304,8 @@ struct Writer<'a> {
     position: usize,
     /// The last rules read, and the memory of the model after them: they are never read twice.
     rules: Option<(String, SeqState, usize)>,
+    /// Marks that the tokenizer always reads as one token.
+    marks: Vec<String>,
 }
 
 impl Writer<'_> {
@@ -311,7 +327,12 @@ impl Writer<'_> {
         let mut tokens = Vec::new();
         for (piece, is_format) in pieces(&job.prompt) {
             let is_first = job.is_new && tokens.is_empty();
-            tokens.extend(vocab.tokenize(piece.as_bytes(), is_first, is_format));
+            if is_format {
+                tokens.extend(vocab.tokenize(piece.as_bytes(), is_first, true));
+            } else {
+                let data = broken(piece, &self.marks);
+                tokens.extend(vocab.tokenize(data.as_bytes(), is_first, false));
+            }
         }
         let size = self.context.n_ctx() as usize;
         let room = job
@@ -434,7 +455,10 @@ fn pooled(
     let tokens: Vec<Vec<LlamaToken>> = texts
         .iter()
         .map(|text| {
-            let mut tokens = vocab.tokenize(text.as_bytes(), true, true);
+            let mut tokens = Vec::new();
+            for (piece, is_format) in pieces(text) {
+                tokens.extend(vocab.tokenize(piece.as_bytes(), tokens.is_empty(), is_format));
+            }
             if tokens.len() > LONGEST_TEXT {
                 // The end carries the instruction of some models: only the middle is cut.
                 let end = tokens.split_off(tokens.len() - LONGEST_TEXT / 4);
@@ -561,8 +585,8 @@ impl Rank for LlamaRank {
             .iter()
             .map(|text| {
                 self.format
-                    .replace("{query}", request)
-                    .replace("{document}", text)
+                    .replace("{query}", &harmless(request))
+                    .replace("{document}", &harmless(text))
             })
             .collect();
         let worker = self.worker.lock().map_err(failure)?;

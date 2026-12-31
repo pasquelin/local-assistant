@@ -18,6 +18,7 @@ use crate::{
 
 const DETAILS_LENGTH: usize = 900;
 const MOST_CHOICES: usize = 6;
+const MOST_QUESTIONS: usize = 4;
 const PASSAGES: usize = 3;
 /// Types read when a name is absent from the first one.
 const MOST_TYPES: usize = 5;
@@ -224,16 +225,20 @@ impl Toolbox {
             call,
             json!([texts.action.name, texts.values.name]),
         ));
-        cards.push(card(
-            &texts.ask,
-            json!({
-                texts.ask_question.name: text(&texts.ask_question),
-                texts.ask_choices.name: {
-                    "type": "array", "items": { "type": "string" }, "description": texts.ask_choices.about
-                },
-            }),
-            json!([texts.ask_question.name]),
-        ));
+        let mut question = json!({
+            texts.ask_question.name: text(&texts.ask_question),
+            texts.ask_choices.name: {
+                "type": "array", "items": { "type": "string" }, "description": texts.ask_choices.about
+            },
+            texts.ask_several.name: { "type": "boolean", "description": texts.ask_several.about },
+        });
+        let required = json!([texts.ask_question.name]);
+        question[texts.ask_more.name] = json!({
+            "type": "array",
+            "description": texts.ask_more.about,
+            "items": { "type": "object", "properties": question, "required": required }
+        });
+        cards.push(card(&texts.ask, question, required));
         cards
     }
 
@@ -335,10 +340,7 @@ impl Toolbox {
             tool if tool == texts.documents.name => {
                 self.passages(&text(texts.documents_question.name))
             }
-            tool if tool == texts.ask.name => {
-                let question = text(texts.ask_question.name);
-                self.ask(question, given.remove(texts.ask_choices.name), host)
-            }
+            tool if tool == texts.ask.name => self.ask(&given, host),
             tool => {
                 let id = text(texts.action.name);
                 let page = given
@@ -554,6 +556,14 @@ impl Toolbox {
         format!("{id} {values}")
     }
 
+    /// The present request already made this change.
+    pub fn is_done(&self, call: &Call) -> bool {
+        let texts = self.texts();
+        let id = call.values.get(texts.action.name).and_then(Value::as_str);
+        let values = call.values.get(texts.values.name).unwrap_or(&Value::Null);
+        id.is_some_and(|id| self.done.contains(&self.key_of(id, values)))
+    }
+
     /// A danger always asks: no setting can remove this approval.
     fn asks(&self, action: &Action) -> bool {
         let consent = match action.operation {
@@ -608,6 +618,7 @@ impl Toolbox {
                     .application
                     .purpose_of(self.language, &action)
                     .to_string(),
+                is_repeated,
                 is_final: danger.as_ref().is_some_and(|danger| danger.is_final),
                 effect: danger.map(|danger| danger.effect).unwrap_or_default(),
                 lines,
@@ -665,18 +676,49 @@ impl Toolbox {
         )
     }
 
-    fn ask(
-        &mut self,
-        question: String,
-        choices: Option<Value>,
-        host: &mut dyn Host,
-    ) -> Result<String, Problem> {
+    fn ask(&mut self, given: &Values, host: &mut dyn Host) -> Result<String, Problem> {
         let texts = self.texts();
-        let question = question.trim().to_string();
+        let mut questions = vec![self.question(given)?];
+        if let Some(Value::Array(more)) = given.get(texts.ask_more.name) {
+            for own in more.iter().filter_map(Value::as_object) {
+                questions.push(self.question(own)?);
+            }
+        }
+        if questions.len() > MOST_QUESTIONS {
+            let most = MOST_QUESTIONS.to_string();
+            return Err(fill(texts.too_many_questions, &[&most]).into());
+        }
+        let answers = host.ask(&questions).unwrap_or_default();
+        if answers.iter().all(Vec::is_empty) {
+            return Ok(texts.no_reply.to_string());
+        }
+        answers
+            .iter()
+            .flatten()
+            .for_each(|answer| self.memory.learn(answer));
+        let answers: Vec<_> = answers.iter().map(|own| own.join(", ")).collect();
+        if let [only] = &answers[..] {
+            return Ok(fill(texts.reply, &[only]));
+        }
+        let lines: Vec<_> = questions
+            .iter()
+            .zip(&answers)
+            .map(|(asked, answer)| {
+                let answer = if answer.is_empty() { "—" } else { answer };
+                format!("- {} {answer}", asked.question)
+            })
+            .collect();
+        Ok(fill(texts.reply, &[&format!("\n{}", lines.join("\n"))]))
+    }
+
+    fn question(&self, given: &Values) -> Result<Question, Problem> {
+        let texts = self.texts();
+        let text = |name: &str| given.get(name).map(values::plain).unwrap_or_default();
+        let question = text(texts.ask_question.name).trim().to_string();
         if question.is_empty() {
             return Err(texts.empty_question.to_string().into());
         }
-        let given: Vec<String> = match choices {
+        let given: Vec<String> = match given.get(texts.ask_choices.name) {
             Some(Value::Array(items)) => items.iter().map(values::plain).collect(),
             Some(Value::String(text)) => text.split('|').map(ToString::to_string).collect(),
             _ => Vec::new(),
@@ -701,12 +743,11 @@ impl Toolbox {
         {
             return Err(fill(texts.absent, &[absent, &self.application.name]).into());
         }
-        Ok(match host.ask(&Question { question, choices }) {
-            None => texts.no_reply.to_string(),
-            Some(answer) => {
-                self.memory.learn(&answer);
-                fill(texts.reply, &[&answer])
-            }
+        let is_multiple = text(texts.ask_several.name) == "true" && choices.len() > 1;
+        Ok(Question {
+            question,
+            choices,
+            is_multiple,
         })
     }
 }

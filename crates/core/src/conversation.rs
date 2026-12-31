@@ -26,10 +26,13 @@ const MOST_FAILURES: usize = 6;
 const SHORT_ANSWER: usize = 400;
 
 /// A question for the person. Without choices, they write the answer.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Question {
     pub question: String,
     pub choices: Vec<String>,
+    /// The person can take several choices.
+    pub is_multiple: bool,
 }
 
 /// What the assistant is doing.
@@ -68,8 +71,9 @@ pub trait Host {
     fn run(&mut self, action: &str, values: &Values) -> Result<String, String>;
     /// Shows the card. Any doubt is a refusal.
     fn approve(&mut self, approval: &Approval) -> ApprovalReply;
-    /// Asks the person. `None` if they close the question.
-    fn ask(&mut self, question: &Question) -> Option<String>;
+    /// Asks the person, in one form. Gives the answers to each question, in the same order.
+    /// `None` if they close the form.
+    fn ask(&mut self, questions: &[Question]) -> Option<Vec<Vec<String>>>;
     fn event(&mut self, event: Event);
     /// Date and time of the person, as a text.
     fn now(&self) -> String;
@@ -351,12 +355,8 @@ impl Assistant {
                 Ok(call) => {
                     let call = self.tools.understood(call);
                     end = {
-                        let is_change = self.tools.step_of(&call).is_change;
-                        let repeats = if is_change {
-                            MOST_CHANGES
-                        } else {
-                            MOST_REPEATS
-                        };
+                        let is_done = self.tools.is_done(&call);
+                        let repeats = if is_done { MOST_CHANGES } else { MOST_REPEATS };
                         watch.start(&call, self.settings.conversation.max_calls, repeats)
                     };
                     if end.is_err() {
