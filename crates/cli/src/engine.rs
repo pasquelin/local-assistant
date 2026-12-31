@@ -1,6 +1,4 @@
 //! Opens the models chosen in the settings, and joins them to an application.
-use std::path::{Path, PathBuf};
-
 use anyhow::bail;
 use local_assistant_core::{
     Application, Assistant, Meaning, ModelError, Rank, Settings, Talk,
@@ -8,7 +6,6 @@ use local_assistant_core::{
 };
 use local_assistant_models::{
     CachedMeaning, Catalog, LlamaMeaning, LlamaRank, LlamaTalk, LoraFile, ModelCard, Role, Store,
-    store::fingerprint,
 };
 
 use crate::config::Config;
@@ -59,23 +56,10 @@ impl<'a> Chosen<'a> {
 /// Opens the conversation model, with its LoRA if the settings give one.
 pub fn open_talk(config: &Config, model: &ModelCard) -> anyhow::Result<Box<dyn Talk + Send>> {
     let settings = &config.layered.settings;
-    let lora = match &settings.models.lora {
-        // Trained for another model, it would only break the sentences.
-        Some(lora) if lora.model_sha256 != model.sha256 => {
-            bail!("the LoRA was trained for another model than {}", model.id)
-        }
-        Some(lora) if fingerprint(Path::new(&lora.file))? != lora.sha256 => {
-            bail!(
-                "the LoRA {} does not have the expected fingerprint",
-                lora.file
-            )
-        }
-        Some(lora) => Some(LoraFile {
-            path: PathBuf::from(&lora.file),
-            scale: lora.scale,
-        }),
-        None => None,
-    };
+    let lora = settings.models.lora.as_ref();
+    let lora = lora
+        .map(|lora| LoraFile::checked(lora, model))
+        .transpose()?;
     let file = config.store.checked(model)?;
     Ok(Box::new(LlamaTalk::open(
         file,
@@ -153,12 +137,7 @@ fn cached(
     open: &LlamaMeaning,
     name: &str,
 ) -> anyhow::Result<SharedMeaning> {
-    // Another format gives other vectors.
-    let key = format!(
-        "{} {}",
-        model.sha256,
-        serde_json::to_string(&model.formats)?
-    );
+    let key = model.vectors_key()?;
     let name: String = name
         .chars()
         .map(|letter| {

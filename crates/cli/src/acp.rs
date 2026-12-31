@@ -580,8 +580,8 @@ impl Remote<'_> {
 
 impl Host for Remote<'_> {
     fn run(&mut self, action: &str, values: &Values) -> Result<String, String> {
-        if self.session.servers.has(action) {
-            return self.session.servers.run(action, values);
+        if let Some(answer) = self.session.servers.run(action, values) {
+            return answer;
         }
         let request = RunRequest {
             session_id: self.session.id.clone(),

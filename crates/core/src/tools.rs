@@ -122,6 +122,17 @@ pub struct Toolbox {
     cards: HashSet<String>,
 }
 
+/// The tools of the model. Their names depend on the language.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Tool {
+    Find,
+    Search,
+    Documents,
+    Read,
+    Act,
+    Ask,
+}
+
 impl Toolbox {
     pub fn new(
         application: Application,
@@ -266,7 +277,7 @@ impl Toolbox {
         Step {
             tool: call.tool.clone(),
             action: action.map(|action| action.id.clone()),
-            is_change: call.tool == texts.act.name,
+            is_change: self.tool(&call.tool) == Some(Tool::Act),
             title,
             values: call.values.clone(),
         }
@@ -317,9 +328,9 @@ impl Toolbox {
     /// Runs a call. The error is told to the model, which can then correct itself.
     pub fn run(&mut self, call: &Call, host: &mut dyn Host) -> Result<String, Problem> {
         let texts = self.texts();
-        let mut given = self
-            .given(call)
-            .ok_or_else(|| fill(texts.unknown_tool, &[&call.tool]))?;
+        let (Some(tool), Some(mut given)) = (self.tool(&call.tool), self.given(call)) else {
+            return Err(fill(texts.unknown_tool, &[&call.tool]).into());
+        };
         let mut text = |name: &str| {
             given
                 .remove(name)
@@ -327,30 +338,23 @@ impl Toolbox {
                 .map(values::plain)
                 .unwrap_or_default()
         };
-        match call.tool.as_str() {
-            tool if tool == texts.find.name => {
+        match tool {
+            Tool::Find => {
                 let (label, name) = (text(texts.find_type.name), text(texts.find_name.name));
                 self.find(&label, name.trim(), host)
             }
-            tool if tool == texts.search.name => self.search(&text(texts.search_request.name)),
-            tool if tool == texts.documents.name => {
-                self.passages(&text(texts.documents_question.name))
-            }
-            tool if tool == texts.ask.name => self.ask(&given, host),
-            tool => {
+            Tool::Search => self.search(&text(texts.search_request.name)),
+            Tool::Documents => self.passages(&text(texts.documents_question.name)),
+            Tool::Ask => self.ask(&given, host),
+            Tool::Read | Tool::Act => {
                 let (id, own, page) = self.target(given);
-                let operation = if tool == texts.act.name {
+                let operation = if tool == Tool::Act {
                     Operation::Write
                 } else {
                     Operation::Read
                 };
-                self.call(
-                    &id,
-                    operation,
-                    own,
-                    usize::try_from(page).unwrap_or(1),
-                    host,
-                )
+                let page = usize::try_from(page).unwrap_or(1);
+                self.call(&id, operation, own, page, host)
             }
         }
     }
@@ -546,6 +550,20 @@ impl Toolbox {
     pub fn is_done(&self, call: &Call) -> bool {
         let target = self.given(call).map(|given| self.target(given));
         target.is_some_and(|(id, own, _)| self.done.contains(&self.key_of(&id, &own)))
+    }
+
+    fn tool(&self, name: &str) -> Option<Tool> {
+        let texts = self.texts();
+        [
+            (&texts.find, Tool::Find),
+            (&texts.search, Tool::Search),
+            (&texts.documents, Tool::Documents),
+            (&texts.read, Tool::Read),
+            (&texts.act, Tool::Act),
+            (&texts.ask, Tool::Ask),
+        ]
+        .into_iter()
+        .find_map(|(own, tool)| (own.name == name).then_some(tool))
     }
 
     /// The values of a call, in the types of its tool. `None` for an unknown tool.

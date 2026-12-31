@@ -26,11 +26,13 @@ use llama_cpp_2::{
 use local_assistant_core::{
     Meaning, ModelError, Rank, Stop, Talk,
     roles::{End, Input, Limits, Reply, Transcript, Use},
+    settings::Lora,
 };
 
 use crate::{
-    catalog::{Format, Formats},
+    catalog::{Format, Formats, ModelCard},
     chat::{ChatFormat, Reading, broken, opens_reasoning, pieces},
+    store::fingerprint,
 };
 
 /// Every layer goes on the graphics processor when there is one.
@@ -142,8 +144,31 @@ fn marks_of(model: &LlamaModel, attributes: &[LlamaTokenAttr]) -> Vec<String> {
 /// A LoRA, already checked, and its strength.
 #[derive(Clone, Debug)]
 pub struct LoraFile {
-    pub path: PathBuf,
-    pub scale: f32,
+    path: PathBuf,
+    scale: f32,
+}
+
+impl LoraFile {
+    /// Trained for another model, or changed, it would only break the sentences.
+    pub fn checked(lora: &Lora, model: &ModelCard) -> Result<Self, ModelError> {
+        if lora.model_sha256 != model.sha256 {
+            let id = &model.id;
+            return Err(failure(format!(
+                "the LoRA was trained for another model than {id}"
+            )));
+        }
+        let path = PathBuf::from(&lora.file);
+        if fingerprint(&path).map_err(failure)? != lora.sha256 {
+            let file = &lora.file;
+            return Err(failure(format!(
+                "the LoRA {file} does not have the expected fingerprint"
+            )));
+        }
+        Ok(Self {
+            path,
+            scale: lora.scale,
+        })
+    }
 }
 
 struct Write {
@@ -611,5 +636,30 @@ impl Rank for LlamaRank {
             .iter()
             .map(|score| score.first().copied().unwrap_or_default())
             .collect())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Catalog;
+
+    #[test]
+    fn a_lora_of_another_model_or_changed_is_refused() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("own.gguf");
+        std::fs::write(&file, "lora").unwrap();
+        let catalog = Catalog::open(folder.path()).unwrap();
+        let model = catalog.get("qwen3.5-4b").unwrap();
+        let lora = |sha256: &str, model_sha256: &str| Lora {
+            file: file.display().to_string(),
+            sha256: sha256.into(),
+            model_sha256: model_sha256.into(),
+            scale: 1.0,
+        };
+        let own = fingerprint(&file).unwrap();
+        assert!(LoraFile::checked(&lora(&own, &model.sha256), model).is_ok());
+        assert!(LoraFile::checked(&lora(&own, "other"), model).is_err());
+        assert!(LoraFile::checked(&lora("other", &model.sha256), model).is_err());
     }
 }
