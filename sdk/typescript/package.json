@@ -18,5 +18,5 @@
     "test": "node --test"
   },
   "dependencies": { "@agentclientprotocol/sdk": "2.16.1" },
-  "devDependencies": { "@types/node": "^24.0.0", "typescript": "^6.0.0" }
+  "devDependencies": { "@types/node": "^24.0.0", "typescript": "^7.1.2" }
 }
