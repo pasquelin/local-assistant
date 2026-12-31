@@ -10,11 +10,17 @@
 | Repository | Public, MIT licence |
 | Documents | English and French |
 | First languages of the assistant | English and French |
-| Models | Local, easy to change |
+| Models | Local by default, easy to change; online models possible |
+| Online models | Claude, and services that use the OpenAI format |
+| Turning online on | The application allows it, then the person turns it on after a warning |
 | Changes | After approval |
 | Interface | Provided by each application |
 | Targets | Terminal, Electron, Rust; web page if possible |
-| Other languages | SDKs, the most used languages first |
+| Protocol | ACP, if a short trial succeeds |
+| Web page | Service on the computer first, then a WebAssembly trial |
+| SDKs | TypeScript, Rust, Python, C#, then Java and Kotlin |
+| MCP servers | The application gives the list; it can allow the person to add some |
+| First step | Terminal and Electron together |
 
 ## Open
 
@@ -22,15 +28,11 @@ Each line gives a recommendation. None is accepted yet.
 
 | No. | Question | Recommendation | Reason |
 |---|---|---|---|
-| 1 | Which protocol between application and assistant? | ACP, after a short trial | Open standard; approvals, questions and kits exist |
-| 2 | In which language is the engine written? | TypeScript | One engine; other languages use an SDK |
-| 3 | How is a web page served? | Service on the computer first, WebAssembly by trial | Same quality first; nothing closed for later |
-| 4 | Can an application choose an online model? | Prepare the place, do not write it | It changes the promise that nothing leaves |
-| 5 | Which SDKs first? | TypeScript, Rust, Python | Cover the first targets and the most common uses |
-| 6 | One package or several? | One repository, one package per SDK | Protocol and SDKs change together |
-| 7 | Is the conversation kept after closing? | No by default, can be set | Less data kept |
-| 8 | Who can add an MCP server? | The application; the person if it allows it | A server starts a program |
-| 9 | Which systems first? | macOS on Apple silicon, then Windows, then Linux | One system proved before the next |
+| 1 | In which language is the engine written? | TypeScript | One engine; other languages use an SDK |
+| 2 | One package or several? | One repository, one package per SDK | Protocol and SDKs change together |
+| 3 | Is the conversation kept after closing? | No by default, can be set | Less data kept |
+| 4 | Which systems first? | macOS on Apple silicon, then Windows, then Linux | One system proved before the next |
+| 5 | Does the search stay local with an online model? | Yes | Only the conversation leaves; the full catalogue does not |
 
 ## Risks to remove with a trial
 

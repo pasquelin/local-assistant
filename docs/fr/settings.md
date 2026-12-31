@@ -28,6 +28,19 @@ Une application peut **verrouiller** un réglage. La personne ne peut alors pas 
 
 Un modèle est décrit par son nom, sa licence, son adresse, sa taille et son empreinte SHA-256. Un fichier d'une autre empreinte est refusé.
 
+## Modèle en ligne
+
+| Réglage | Défaut proposé | Effet |
+|---|---|---|
+| `online.allowed` | Non | L'application permet un modèle en ligne |
+| `online.enabled` | Non | La personne l'a activé, après un avertissement |
+| `online.provider` | Vide | `claude` ou `openai-compatible` |
+| `online.model` | Vide | Modèle employé pour la conversation |
+| `online.address` | Adresse du fournisseur | Autre serveur qui emploie le format OpenAI |
+| `online.key` | Vide | Nom de la clé enregistrée, jamais la clé |
+
+Les modèles de sens et de relecture restent locaux.
+
 ## Conversation
 
 | Réglage | Défaut proposé | Effet |

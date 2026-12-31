@@ -20,7 +20,7 @@ flowchart LR
     C[Conversation]
     S[Search]
     A[Approvals and questions]
-    M[Local models]
+    M[Models]
   end
   subgraph Actions
     H[Application actions]
@@ -58,7 +58,7 @@ A web page without a local service is the exception. See [drivers](drivers.md#we
 | Conversation | Chains the tools until the answer | The application |
 | Search | Ranks the actions close to the request | Their execution |
 | Approvals and questions | Waits for the person; doubt means no | The interface |
-| Models | Opens, closes and downloads files | Actions |
+| Models | Opens and downloads local files, or calls an online service | Actions |
 | Action source | Gives the list and executes | The conversation |
 
 ## Path of a request
@@ -81,9 +81,11 @@ A web page without a local service is the exception. See [drivers](drivers.md#we
 
 One model is not enough: a conversation model is too slow to compare a request with more than one thousand actions.
 
+The conversation role can use an online model. The two others stay local.
+
 ## Protocol
 
-The open [Agent Client Protocol](https://agentclientprotocol.com) (ACP) already links applications to agents. It is the first candidate.
+The open [Agent Client Protocol](https://agentclientprotocol.com) (ACP) already links applications to agents. It is the chosen protocol, if a short trial succeeds.
 
 | Need | In ACP |
 |---|---|

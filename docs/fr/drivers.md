@@ -8,12 +8,12 @@ Aucun des deux ne contient de recherche, de modèle ni d'interface.
 
 ## Cibles
 
-| Cible | Lancement | Échange | Ordre proposé |
+| Cible | Lancement | Échange | Ordre |
 |---|---|---|---|
 | Terminal | Même programme | Entrée et sortie standard | 1 |
-| Electron | Processus utilitaire | Messages internes | 2 |
-| Rust, Tauri | Programme livré avec l'application | Entrée et sortie standard | 3 |
-| Page web | Service sur l'ordinateur | WebSocket local | 4 |
+| Electron | Processus utilitaire | Messages internes | 1 |
+| Rust, Tauri | Programme livré avec l'application | Entrée et sortie standard | 2 |
+| Page web | Service sur l'ordinateur | WebSocket local | 3 |
 
 ## Terminal
 
@@ -50,17 +50,17 @@ WebAssembly est une autre façon de faire tourner les modèles, pas un autre ass
 
 Tous les SDK emploient le même protocole. Les premiers couvrent les langages les plus utilisés :
 
-| Langage | Applications couvertes | Ordre proposé |
+| Langage | Applications couvertes | Ordre |
 |---|---|---|
 | TypeScript, JavaScript | Electron, Node.js, web | 1 |
 | Rust | Tauri, applications natives | 2 |
 | Python | Scripts, outils, données | 3 |
-| C# | Windows, Unity | Sur demande |
-| Java, Kotlin | Bureau, serveurs | Sur demande |
+| C# | Windows, Unity | 4 |
+| Java, Kotlin | Bureau, serveurs | 5 |
 | Swift | macOS | Sur demande |
 | Go | Outils, serveurs | Sur demande |
 
-Si le protocole est ACP, ses kits existants font une partie du travail. Un SDK ajoute alors seulement le lancement du programme, les actions et la carte d'accord.
+Si l'essai d'ACP réussit, ses kits existants font une partie du travail. Un SDK ajoute alors seulement le lancement du programme, les actions et la carte d'accord.
 
 ## Conformité
 

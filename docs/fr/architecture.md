@@ -20,7 +20,7 @@ flowchart LR
     C[Conversation]
     S[Recherche]
     A[Accords et questions]
-    M[Modèles locaux]
+    M[Modèles]
   end
   subgraph Actions
     H[Actions de l'application]
@@ -58,7 +58,7 @@ Une page web sans service local est l'exception. Voir les [pilotes](drivers.md#w
 | Conversation | Enchaîne les outils jusqu'à la réponse | L'application |
 | Recherche | Classe les actions proches de la demande | Leur exécution |
 | Accords et questions | Attend la personne ; le doute vaut un refus | L'interface |
-| Modèles | Ouvre, ferme et télécharge les fichiers | Les actions |
+| Modèles | Ouvre et télécharge les fichiers locaux, ou appelle un service en ligne | Les actions |
 | Source d'actions | Donne la liste et exécute | La conversation |
 
 ## Chemin d'une demande
@@ -81,9 +81,11 @@ Une page web sans service local est l'exception. Voir les [pilotes](drivers.md#w
 
 Un seul modèle ne suffit pas : un modèle de conversation est trop lent pour comparer une demande à plus de mille actions.
 
+Le rôle de conversation peut employer un modèle en ligne. Les deux autres restent locaux.
+
 ## Protocole
 
-Le protocole ouvert [Agent Client Protocol](https://agentclientprotocol.com) (ACP) relie déjà des applications à des agents. C'est le premier candidat.
+Le protocole ouvert [Agent Client Protocol](https://agentclientprotocol.com) (ACP) relie déjà des applications à des agents. C'est le protocole choisi, si un essai court réussit.
 
 | Besoin | Dans ACP |
 |---|---|

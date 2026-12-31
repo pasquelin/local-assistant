@@ -19,9 +19,17 @@ L'assistant n'a aucun droit propre. Il agit avec la session de la personne. L'ap
 
 ## Données
 
-- La demande et les données restent sur l'ordinateur, sauf si une action ou un serveur MCP les envoie.
+- Avec un modèle local, la demande et les données restent sur l'ordinateur, sauf si une action ou un serveur MCP les envoie.
 - Par défaut, le journal ne contient pas les échanges.
 - Aucune donnée d'usage n'est envoyée.
+
+## Modèle en ligne
+
+- Il est éteint par défaut. L'application doit le permettre, puis la personne l'active.
+- L'avertissement nomme le service et dit ce qui part : la demande, les données lues et les réponses.
+- L'interface montre toujours qu'un modèle en ligne est employé.
+- L'assistant ne passe jamais seul du local au mode en ligne, même après un échec.
+- La clé reste dans le stockage protégé du système. Elle ne va jamais dans une page ni dans le journal.
 
 ## Fichiers des modèles
 
