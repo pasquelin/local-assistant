@@ -18,7 +18,7 @@
 
 ---
 
-> **Status: first version, on macOS with Apple silicon.** The engine, the terminal, the TypeScript SDK and the Electron example work. There is no ready program: [build it](docs/en/terminal.md#install). Online models, Windows and Linux come later.
+> **Status: first version, on macOS with Apple silicon.** The engine, the terminal, the TypeScript SDK and the Electron example work. [Take the program or build it](docs/en/terminal.md#install). Online models, Windows and Linux come later.
 
 ## What it does
 
