@@ -1,0 +1,102 @@
+# Connect an application
+
+**English** · [Français](../fr/protocol.md)
+
+An application starts the program `local-assistant acp`. It talks to it on the standard input and output, with the [Agent Client Protocol](https://agentclientprotocol.com), version 1.
+
+## Describe the application
+
+```json
+{
+  "name": "Little Library",
+  "purpose": { "en": "The person works in a library.", "fr": "La personne travaille dans une bibliothèque." },
+  "actions": [
+    {
+      "id": "extend_loan",
+      "title": "Extend a loan",
+      "operation": "write",
+      "input": {
+        "type": "object",
+        "required": ["loanId", "days"],
+        "properties": {
+          "loanId": { "type": "string", "description": "Given by list_loans" },
+          "days": { "type": "integer", "minimum": 1, "maximum": 30, "title": "Days" }
+        }
+      }
+    }
+  ],
+  "vocabulary": {
+    "en": {
+      "extend_loan": {
+        "purpose": "Gives more days before the return of a book.",
+        "words": ["renew", "longer"],
+        "phrases": ["She wants to keep her book longer"]
+      }
+    }
+  },
+  "records": [
+    { "label": { "en": "book", "fr": "livre" }, "action": "list_books", "key": "query" }
+  ],
+  "documents": [{ "title": "Rules", "text": "A loan lasts 21 days." }]
+}
+```
+
+| Field | Purpose |
+|---|---|
+| `operation` | `write` asks for approval; `read` does not |
+| `input` | JSON Schema: repairs and checks the values, and fills the card with `title` |
+| `danger` | `{"effect": "…", "isFinal": true}`: always asks, and tells why |
+| `vocabulary` | Words of the persons, per language. **It improves the choice more than a bigger model** |
+| `records` | Types that a person names: the assistant finds them with this read action |
+| `documents` | Texts in which the assistant finds an answer |
+
+Give the names of the objects in the answers of your read actions, with `id` and `name` or `title`. The card then shows the name with the identifier. A plain number shows no name, because two types could share it: prefer identifiers that are unique.
+
+## With TypeScript
+
+The SDK is in [`sdk/typescript`](../../sdk/typescript). A complete window is in [`examples/electron`](../../examples/electron).
+
+```ts
+import { LocalAssistant, MissingModels } from 'local-assistant'
+
+const assistant = await LocalAssistant.start({
+  program: '/path/local-assistant',
+  application,
+  run: (action, values) => library.run(action, values),
+  approve: (approval, signal) => showCard(approval, signal), // null refuses
+  ask: (question, signal) => showQuestion(question, signal),
+  onEvent: event => event.type === 'text' && write(event.text),
+})
+try {
+  await assistant.open()
+} catch (error) {
+  if (!(error instanceof MissingModels)) throw error
+  // Show error.models, ask the person, then: await assistant.downloadModel(id)
+}
+await assistant.ask('Extend the loan of Dune by 10 days')
+await assistant.close()
+```
+
+`stop()` stops the request and closes its card. `useModel(id)` changes the model and keeps the conversation.
+
+## Without an SDK
+
+| Message | Direction | Content |
+|---|---|---|
+| `session/new` | To the engine | Application in `_meta["local-assistant/application"]`; MCP servers in `mcpServers` |
+| `session/prompt`, `session/cancel` | To the engine | Standard |
+| `session/set_config_option` | To the engine | Option `model`: identifier of a conversation model |
+| `_local-assistant/run` | To the application | `sessionId`, `action`, `values`. Answer: `text`, `isError` |
+| `elicitation/create` | To the application | Card or question. The whole card is in `_meta["local-assistant/approval"]` |
+| `session/request_permission` | To the application | Simple approval, if the application announced no form |
+| `_local-assistant/forgotten` | To the application | `count`: messages removed because the memory was full |
+| `_local-assistant/models/list` | To the engine | Answer: `models`, with `isPresent` and `isChosen` |
+| `_local-assistant/models/download`, `/remove`, `/stop` | To the engine | `id` |
+| `_local-assistant/models/progress` | To the application | `id`, `present`, `bytes` |
+
+- If a model is absent, `session/new` gives an error whose `data.missingModels` lists them. Nothing is downloaded without a request.
+- `_meta["local-assistant/problems"]` of the answer names the MCP servers that do not answer. The others work.
+- One session is open at a time. A new one closes the former one.
+- A second request during the first one is refused.
+- Texts to display come without characters that command, cut or reverse a line. Identifiers, values and the inside of a `schema` stay exact. If a value to approve hides a character, a line of the card shows it. A choice of a `schema` that reverses the text is removed.
+- Without a form, the assistant cannot ask a question: it writes it as its answer.

@@ -2,31 +2,53 @@
 
 [English](../en/terminal.md) · **Français**
 
-Le terminal essaie l'assistant sans application. Il emploie le même moteur et le même protocole.
-Ces commandes sont une proposition : aucune n'existe encore.
+Le terminal essaie l'assistant sans application. Il emploie le même moteur.
+
+## Installer
+
+Aucun programme prêt n'existe encore : construis-le. Il faut [Rust](https://rustup.rs), CMake et un compilateur C++.
+
+```bash
+cargo build --release
+./target/release/local-assistant models            # ce qui est choisi, sa licence et sa taille
+./target/release/local-assistant models download   # environ 3 Go
+./target/release/local-assistant
+```
+
+Sans autre choix, il ouvre la bibliothèque d'exemple : *Prolonge de 10 jours le prêt de Dune pour Marie Durand*.
+
+## Commandes
 
 | Commande | Effet |
 |---|---|
 | `local-assistant` | Ouvre une conversation |
 | `local-assistant "ma demande"` | Répond une fois, puis s'arrête |
-| `local-assistant models` | Montre, télécharge ou supprime les modèles |
-| `local-assistant search "ma demande"` | Montre les actions trouvées et leur rang |
-| `local-assistant mcp` | Ajoute, retire ou contrôle un serveur MCP |
-| `local-assistant settings` | Montre chaque réglage et son origine |
-| `local-assistant bench` | Mesure la qualité sur les jeux d'essai |
+| `local-assistant models` | Montre les modèles ; `download` et `remove` les changent |
+| `local-assistant search "ma demande"` | Montre les actions trouvées, la meilleure d'abord |
+| `local-assistant mcp` | Contrôle les serveurs MCP ; `add` et `remove` les changent |
+| `local-assistant settings` | Montre les réglages et leur origine |
+| `local-assistant bench` | Mesure la qualité et la vitesse sur la bibliothèque d'exemple |
+| `local-assistant acp` | Sert une application, avec le [protocole](protocol.md) |
+
+- `--application fichier.json` donne le nom, le but, le vocabulaire et les documents d'une application. Ses serveurs MCP exécutent les actions.
+- `--set nom=valeur`, avant la commande, change un [réglage](settings.md) pour cette fois seulement.
 
 ## Dans la conversation
 
 - Chaque appel d'outil s'affiche, avec ses valeurs.
-- Une modification montre la carte d'accord. La réponse par défaut est non.
+- Une modification montre la carte d'accord : `o` accepte, `c` corrige une valeur, tout le reste refuse.
 - Une question avec des choix se répond par un numéro.
-- `Échap` arrête la demande en cours.
+- `Ctrl+C` arrête la demande en cours. `Ctrl+D` ferme.
 
 ## Sans personne
 
-Un script peut employer l'assistant et recevoir du JSON.
-Dans ce mode, toute modification est refusée, sauf celles données au lancement.
+```bash
+local-assistant "Prolonge de 10 jours le prêt de Dune pour Marie Durand" --json --allow extend_loan
+```
+
+Chaque ligne est un événement JSON ; la dernière est `answer` ou `error`.
+Toute modification est refusée, sauf celles données avec `--allow`. Une action sans retour est toujours refusée.
 
 ## Application d'exemple
 
-Le projet contiendra une petite bibliothèque fictive : livres, membres et prêts. Elle essaie lectures, modifications, dangers et noms ambigus, sans donnée réelle.
+[`examples/library`](../../examples/library) est une petite bibliothèque fictive : livres, membres et prêts. Elle essaie lectures, modifications, dangers et noms ambigus, sans donnée réelle.

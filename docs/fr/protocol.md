@@ -1,0 +1,102 @@
+# Relier une application
+
+[English](../en/protocol.md) · **Français**
+
+Une application démarre le programme `local-assistant acp`. Elle lui parle par l'entrée et la sortie standard, avec l'[Agent Client Protocol](https://agentclientprotocol.com), version 1.
+
+## Décrire l'application
+
+```json
+{
+  "name": "Little Library",
+  "purpose": { "en": "The person works in a library.", "fr": "La personne travaille dans une bibliothèque." },
+  "actions": [
+    {
+      "id": "extend_loan",
+      "title": "Extend a loan",
+      "operation": "write",
+      "input": {
+        "type": "object",
+        "required": ["loanId", "days"],
+        "properties": {
+          "loanId": { "type": "string", "description": "Given by list_loans" },
+          "days": { "type": "integer", "minimum": 1, "maximum": 30, "title": "Days" }
+        }
+      }
+    }
+  ],
+  "vocabulary": {
+    "en": {
+      "extend_loan": {
+        "purpose": "Gives more days before the return of a book.",
+        "words": ["renew", "longer"],
+        "phrases": ["She wants to keep her book longer"]
+      }
+    }
+  },
+  "records": [
+    { "label": { "en": "book", "fr": "livre" }, "action": "list_books", "key": "query" }
+  ],
+  "documents": [{ "title": "Rules", "text": "A loan lasts 21 days." }]
+}
+```
+
+| Champ | But |
+|---|---|
+| `operation` | `write` demande l'accord ; `read` ne le demande pas |
+| `input` | JSON Schema : répare et contrôle les valeurs, et remplit la carte avec `title` |
+| `danger` | `{"effect": "…", "isFinal": true}` : demande toujours l'accord, et dit pourquoi |
+| `vocabulary` | Mots des personnes, par langue. **Il améliore le choix plus qu'un modèle plus gros** |
+| `records` | Types qu'une personne nomme : l'assistant les trouve par cette lecture |
+| `documents` | Textes où l'assistant trouve une réponse |
+
+Donne les noms des objets dans les réponses de tes lectures, avec `id` et `name` ou `title`. La carte montre alors le nom avec l'identifiant. Un simple nombre ne montre aucun nom, car deux types pourraient le partager : préfère des identifiants uniques.
+
+## Avec TypeScript
+
+Le SDK est dans [`sdk/typescript`](../../sdk/typescript). Une fenêtre complète est dans [`examples/electron`](../../examples/electron).
+
+```ts
+import { LocalAssistant, MissingModels } from 'local-assistant'
+
+const assistant = await LocalAssistant.start({
+  program: '/path/local-assistant',
+  application,
+  run: (action, values) => library.run(action, values),
+  approve: (approval, signal) => showCard(approval, signal), // null refuses
+  ask: (question, signal) => showQuestion(question, signal),
+  onEvent: event => event.type === 'text' && write(event.text),
+})
+try {
+  await assistant.open()
+} catch (error) {
+  if (!(error instanceof MissingModels)) throw error
+  // Montre error.models, demande à la personne, puis : await assistant.downloadModel(id)
+}
+await assistant.ask('Extend the loan of Dune by 10 days')
+await assistant.close()
+```
+
+`stop()` arrête la demande et ferme sa carte. `useModel(id)` change le modèle et garde la conversation.
+
+## Sans SDK
+
+| Message | Sens | Contenu |
+|---|---|---|
+| `session/new` | Vers le moteur | Application dans `_meta["local-assistant/application"]` ; serveurs MCP dans `mcpServers` |
+| `session/prompt`, `session/cancel` | Vers le moteur | Standard |
+| `session/set_config_option` | Vers le moteur | Option `model` : identifiant d'un modèle de conversation |
+| `_local-assistant/run` | Vers l'application | `sessionId`, `action`, `values`. Réponse : `text`, `isError` |
+| `elicitation/create` | Vers l'application | Carte ou question. La carte entière est dans `_meta["local-assistant/approval"]` |
+| `session/request_permission` | Vers l'application | Accord simple, si l'application n'a annoncé aucun formulaire |
+| `_local-assistant/forgotten` | Vers l'application | `count` : messages retirés car la mémoire était pleine |
+| `_local-assistant/models/list` | Vers le moteur | Réponse : `models`, avec `isPresent` et `isChosen` |
+| `_local-assistant/models/download`, `/remove`, `/stop` | Vers le moteur | `id` |
+| `_local-assistant/models/progress` | Vers l'application | `id`, `present`, `bytes` |
+
+- Si un modèle est absent, `session/new` rend une erreur dont `data.missingModels` les liste. Rien n'est téléchargé sans demande.
+- `_meta["local-assistant/problems"]` de la réponse nomme les serveurs MCP qui ne répondent pas. Les autres fonctionnent.
+- Une seule session est ouverte à la fois. Une nouvelle ferme l'ancienne.
+- Une seconde demande pendant la première est refusée.
+- Les textes à afficher arrivent sans caractère qui commande, coupe ou inverse une ligne. Les identifiants, les valeurs et l'intérieur d'un `schema` restent exacts. Si une valeur à approuver cache un caractère, une ligne de la carte le montre. Un choix d'un `schema` qui inverse le texte est retiré.
+- Sans formulaire, l'assistant ne peut pas poser de question : il l'écrit dans sa réponse.

@@ -1,0 +1,22 @@
+{
+  "name": "local-assistant",
+  "version": "0.1.0",
+  "description": "Starts local-assistant from Node.js or Electron: requests, approvals, models",
+  "license": "MIT",
+  "type": "module",
+  "private": true,
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/pasquelin/local-assistant.git",
+    "directory": "sdk/typescript"
+  },
+  "engines": { "node": ">=22.18" },
+  "exports": { ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" } },
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc",
+    "test": "node --test"
+  },
+  "dependencies": { "@agentclientprotocol/sdk": "2.16.1" },
+  "devDependencies": { "@types/node": "^24.0.0", "typescript": "^6.0.0" }
+}

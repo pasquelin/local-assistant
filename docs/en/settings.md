@@ -2,82 +2,106 @@
 
 **English** · [Français](../fr/settings.md)
 
-This is a proposal. Each setting has a default value: an empty file must be enough.
+Each setting has a default value: an empty file is enough. An unknown or wrong setting is refused at the start.
 
 ## Where they live
 
 From weakest to strongest:
 
 1. the default value of the engine;
-2. the settings of the application, written by its developer;
-3. the settings of the person, on their computer;
-4. the options of a terminal command.
+2. the settings of the application, given with `--settings` by its developer;
+3. the settings of the person, in `settings.json`;
+4. the options of a terminal command: `--set search.shown=4`.
 
-An application can **lock** a setting. The person then cannot change it, and sees who locked it.
+`local-assistant settings` shows the place of the file, each value and where it comes from.
+
+```json
+{
+  "language": "fr",
+  "models": { "conversation": "qwen3.5-4b" },
+  "conversation": { "reasoningTokens": 200 }
+}
+```
+
+An application can **lock** a setting, or a whole group: `"locked": ["approval", "models.folder"]`.
+The person then cannot change it, and sees that the application locked it.
 
 ## Models
 
-| Setting | Proposed default | Effect |
+| Setting | Default | Effect |
 |---|---|---|
-| `models.conversation` | Qwen3.5 4B | Model that understands and answers |
-| `models.meaning` | EmbeddingGemma 2 | Model that compares meaning |
-| `models.ranking` | Qwen3 Reranker 0.6B | Second reading; `null` removes it |
-| `models.folder` | Application folder | Where the files are |
-| `models.source` | Address of the publisher | Where the files come from |
-| `models.idleMinutes` | To be chosen | Time without a request before memory is released |
+| `models.conversation` | `qwen3.5-4b` | Model that understands and answers |
+| `models.meaning` | `embeddinggemma-2` | Model that compares meaning; `null` removes it |
+| `models.ranking` | `null` | Second reading of the first actions, for example with `qwen3-reranker-0.6b` |
+| `models.folder` | Data folder of the person | Where the files are |
+| `models.lora` | `null` | Small addition trained for the application |
 
-A model is described by its name, licence, address, size and SHA-256 fingerprint. A file with another fingerprint is refused.
+The ranking model is optional: on our measurements it was slower, and not better.
 
-## Online model
+### Add a model
 
-| Setting | Proposed default | Effect |
-|---|---|---|
-| `online.allowed` | No | The application allows an online model |
-| `online.enabled` | No | The person turned it on, after a warning |
-| `online.provider` | Empty | `claude` or `openai-compatible` |
-| `online.model` | Empty | Model used for the conversation |
-| `online.address` | Address of the provider | Another server that uses the OpenAI format |
-| `online.key` | Empty | Name of the stored key, never the key itself |
+Write `models.json` in the folder of the models. An entry with a known `id` replaces it.
 
-The meaning and ranking models stay local.
+```json
+[
+  {
+    "id": "my-model",
+    "role": "conversation",
+    "name": "My model",
+    "publisher": "Someone",
+    "license": "Apache-2.0",
+    "file": "my-model.gguf",
+    "url": "https://example.test/my-model.gguf",
+    "sha256": "64 hexadecimal letters",
+    "bytes": 2740937888
+  }
+]
+```
+
+A file with another fingerprint is refused and deleted. With another size, it counts as absent.
+
+### Load a LoRA
+
+```json
+{
+  "models": {
+    "lora": { "file": "/path/library.gguf", "sha256": "…", "modelSha256": "…", "scale": 1 }
+  }
+}
+```
+
+`modelSha256` is the fingerprint of the model used for the training. With another model, the LoRA is refused.
 
 ## Conversation
 
-| Setting | Proposed default | Effect |
+| Setting | Default | Effect |
 |---|---|---|
-| `language` | Language of the system, else English | Language of rules, tools and answers |
-| `conversation.reasoningTokens` | 300 | Reasoning allowed; 0 removes it |
+| `language` | Language of the system, else English | Language of rules, tools and answers: `en` or `fr` |
+| `conversation.reasoningTokens` | 100 | Reasoning allowed at each step; 0 removes it |
 | `conversation.contextTokens` | 16,384 | Memory of the conversation |
-| `conversation.turnTokens` | 1,500 | Text written by the model for the whole request, all steps included |
+| `conversation.turnTokens` | 3,000 | Text written by the model for the whole request, all steps included |
 | `conversation.instructions` | Empty | Instructions added by the application |
-| `conversation.history` | Erased on close | Keeps the conversation or not |
-| `conversation.maxCalls` | To be chosen | Tool calls allowed for one request |
-| `conversation.toolAnswerLength` | To be chosen | Length of a tool answer before it is cut |
+| `conversation.maxCalls` | 12 | Tool calls allowed for one request |
+| `conversation.toolAnswerLength` | 6,000 | Characters of a tool answer on one page |
+
+The conversation stays in memory. It is erased when the program closes.
 
 ## Search
 
-| Setting | Proposed default | Effect |
+| Setting | Default | Effect |
 |---|---|---|
-| `search.candidates` | 20, being measured | Actions given to the model that chooses |
-| `search.reread` | 20 | Actions read a second time |
+| `search.shown` | 6 | Actions given to the model that chooses |
+| `search.reread` | 20 | Actions read a second time, with a ranking model |
 
 ## Approvals
 
-| Setting | Proposed default | Effect |
+| Setting | Default | Effect |
 |---|---|---|
-| `approval.read` | Never asked | Read data |
-| `approval.write` | Always asked | Change data |
-| `approval.final` | Always asked, locked | Action that cannot be undone |
-| `approval.unattended` | Refuse | Answer when nobody can approve, for example in a script |
+| `approval.read` | `allow` | Read data; `ask` shows a card |
+| `approval.write` | `ask` | Change data; `allow` shows no card |
 
-## MCP servers
+A dangerous action always asks. No setting removes this approval.
 
-See [MCP](mcp.md).
+## Planned
 
-## Log
-
-| Setting | Proposed default | Effect |
-|---|---|---|
-| `log.level` | Errors | Detail of the log |
-| `log.content` | No | Also writes requests and answers |
-| `log.maxSize`, `log.maxDays` | To be chosen | Size and age before the log is erased |
+These settings do not exist yet: online models (`online.*`), kept conversations, log.

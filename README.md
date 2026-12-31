@@ -4,10 +4,10 @@
 
 ### A local AI assistant to put inside your application. It finds the right action, asks for approval, then does the work.
 
-[![Status](https://img.shields.io/badge/status-design-d97757)](docs/en/decisions.md)
+[![Status](https://img.shields.io/badge/status-macOS%20first%20version-d97757)](docs/en/decisions.md)
 [![Docs](https://github.com/pasquelin/local-assistant/actions/workflows/docs.yml/badge.svg?branch=main)](https://github.com/pasquelin/local-assistant/actions/workflows/docs.yml)
 [![Rust](https://img.shields.io/badge/engine-Rust-b7410e?logo=rust&logoColor=white)](https://www.rust-lang.org)
-[![MCP](https://img.shields.io/badge/MCP-client%20%2B%20server-2b2d30)](docs/en/mcp.md)
+[![MCP](https://img.shields.io/badge/MCP-client-2b2d30)](docs/en/mcp.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-1e6fbf)](LICENSE)
 
 **English** · **[Français](README.fr.md)**
@@ -18,7 +18,7 @@
 
 ---
 
-> **Status: design.** There is no usable version yet. The documents describe the target. Open choices are listed in [decisions](docs/en/decisions.md).
+> **Status: first version, on macOS with Apple silicon.** The engine, the terminal, the TypeScript SDK and the Electron example work. There is no ready program: [build it](docs/en/terminal.md#install). Online models, Windows and Linux come later.
 
 ## What it does
 
@@ -36,11 +36,11 @@ It works like a coding agent in a terminal, with two differences. It acts on **y
 
 | Target | How | Status |
 |---|---|---|
-| Terminal | A command, to try and measure without an application | Planned |
-| Electron | A separate process, linked to the window | Planned |
-| Rust, Tauri | A program shipped with the application | Planned |
+| Terminal | A command, to try and measure without an application | Works |
+| Electron | A separate process, linked to the window | Works |
+| Rust, Tauri | A program shipped with the application, or the engine as a library | Works as a library |
 | Web page | A service on the computer; WebAssembly to be tried | Under study |
-| Other languages | Small SDKs on one shared protocol | Planned |
+| Other languages | Small SDKs on one shared protocol | TypeScript works |
 
 ## What your application brings
 
@@ -58,6 +58,7 @@ The engine contains no data and no rule from any application.
 | Purpose and limits | [Scope](docs/en/scope.md) |
 | Parts of the project and their exchanges | [Architecture](docs/en/architecture.md) |
 | All settings | [Settings](docs/en/settings.md) |
+| Describe an application, SDK, messages | [Connect an application](docs/en/protocol.md) |
 | Use MCP servers, provide one | [MCP](docs/en/mcp.md) |
 | Electron, Rust, web, other languages | [Drivers and SDKs](docs/en/drivers.md) |
 | Try the assistant without an application | [Terminal](docs/en/terminal.md) |

@@ -1,0 +1,93 @@
+{
+  "books": [
+    {
+      "id": "b-1",
+      "title": "Dune",
+      "author": "Frank Herbert",
+      "copies": 2
+    },
+    {
+      "id": "b-2",
+      "title": "The Left Hand of Darkness",
+      "author": "Ursula K. Le Guin",
+      "copies": 1
+    },
+    {
+      "id": "b-3",
+      "title": "The Dispossessed",
+      "author": "Ursula K. Le Guin",
+      "copies": 1
+    },
+    {
+      "id": "b-4",
+      "title": "Emma",
+      "author": "Jane Austen",
+      "copies": 3
+    },
+    {
+      "id": "b-5",
+      "title": "Germinal",
+      "author": "Émile Zola",
+      "copies": 1
+    },
+    {
+      "id": "b-6",
+      "title": "Frankenstein",
+      "author": "Mary Shelley",
+      "copies": 2
+    }
+  ],
+  "members": [
+    {
+      "id": "m-1",
+      "name": "Marie Durand",
+      "email": "marie.durand@example.test",
+      "suspended": false
+    },
+    {
+      "id": "m-2",
+      "name": "Marie Lopez",
+      "email": "marie.lopez@example.test",
+      "suspended": false
+    },
+    {
+      "id": "m-3",
+      "name": "Paul Martin",
+      "email": "paul.martin@example.test",
+      "suspended": false
+    },
+    {
+      "id": "m-4",
+      "name": "Aisha Khan",
+      "email": "aisha.khan@example.test",
+      "suspended": true
+    }
+  ],
+  "loans": [
+    {
+      "id": "l-1",
+      "bookId": "b-1",
+      "memberId": "m-1",
+      "daysLeft": 6
+    },
+    {
+      "id": "l-2",
+      "bookId": "b-5",
+      "memberId": "m-3",
+      "daysLeft": -4
+    },
+    {
+      "id": "l-3",
+      "bookId": "b-2",
+      "memberId": "m-2",
+      "daysLeft": 12
+    }
+  ],
+  "reservations": [
+    {
+      "id": "r-1",
+      "bookId": "b-5",
+      "memberId": "m-1"
+    }
+  ]
+}

@@ -1,0 +1,117 @@
+//! Files of the person: settings, MCP servers, folders.
+use std::{
+    fs, io,
+    path::{Path, PathBuf},
+};
+
+use anyhow::{Context, bail};
+use directories::ProjectDirs;
+use local_assistant_core::{
+    Language,
+    settings::{Layered, Origin, layered},
+};
+use local_assistant_models::{Catalog, Store};
+use serde_json::{Value, json};
+
+use crate::Common;
+
+#[derive(Clone)]
+pub struct Config {
+    pub layered: Layered,
+    pub catalog: Catalog,
+    pub store: Store,
+    pub settings_file: PathBuf,
+    pub servers_file: PathBuf,
+    /// Vectors already computed.
+    pub cache: PathBuf,
+}
+
+/// Content of a JSON file, or `None` if it does not exist.
+pub fn read_json(file: &Path) -> anyhow::Result<Option<Value>> {
+    match fs::read_to_string(file) {
+        Ok(text) => Ok(Some(
+            serde_json::from_str(&text).with_context(|| format!("{} is wrong", file.display()))?,
+        )),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error).with_context(|| format!("{} cannot be read", file.display())),
+    }
+}
+
+/// `search.shown=4`: the value is JSON, or a text.
+fn option(text: &str) -> anyhow::Result<Value> {
+    let Some((path, value)) = text.split_once('=') else {
+        bail!("write --set NAME=VALUE, not {text}")
+    };
+    let value = serde_json::from_str(value).unwrap_or_else(|_| json!(value));
+    Ok(match path.split_once('.') {
+        Some((group, name)) => json!({ group: { name: value } }),
+        None => json!({ path: value }),
+    })
+}
+
+impl Config {
+    pub fn read(common: &Common) -> anyhow::Result<Self> {
+        let folders =
+            ProjectDirs::from("", "", "local-assistant").context("the home folder is unknown")?;
+        let settings_file = folders.config_dir().join("settings.json");
+        let mut layers = Vec::new();
+        if let Some(own) = &common.settings {
+            let own = if own.trim_start().starts_with('{') {
+                serde_json::from_str(own).context("the settings of the application are wrong")?
+            } else {
+                read_json(Path::new(own))?.with_context(|| format!("{own} does not exist"))?
+            };
+            layers.push((Origin::Application, own));
+        }
+        if let Some(own) = read_json(&settings_file)? {
+            layers.push((Origin::Person, own));
+        }
+        for text in &common.set {
+            layers.push((Origin::Command, option(text)?));
+        }
+        let mut layered = layered(layers)?;
+        layered.settings.language.get_or_insert_with(|| {
+            let locale = ["LC_ALL", "LC_MESSAGES", "LANG"]
+                .iter()
+                .find_map(|name| std::env::var(name).ok().filter(|value| !value.is_empty()));
+            // macOS gives no variable to an application opened from the Finder.
+            let locale = locale.or_else(sys_locale::get_locale);
+            Language::from_locale(&locale.unwrap_or_default())
+        });
+        let folder = match &layered.settings.models.folder {
+            Some(folder) => PathBuf::from(folder),
+            None => folders.data_local_dir().join("models"),
+        };
+        Ok(Self {
+            catalog: Catalog::open(&folder)?,
+            store: Store::new(folder),
+            servers_file: folders.config_dir().join("mcp.json"),
+            cache: folders.cache_dir().to_path_buf(),
+            settings_file,
+            layered,
+        })
+    }
+
+    pub fn language(&self) -> Language {
+        self.layered.settings.language.unwrap_or_default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_an_option_as_json_or_text() {
+        assert_eq!(
+            option("search.shown=4").unwrap(),
+            json!({ "search": { "shown": 4 } })
+        );
+        assert_eq!(option("language=fr").unwrap(), json!({ "language": "fr" }));
+        assert_eq!(
+            option("models.ranking=null").unwrap(),
+            json!({ "models": { "ranking": null } })
+        );
+        assert!(option("language").is_err());
+    }
+}

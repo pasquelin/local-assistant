@@ -2,16 +2,20 @@
 
 **English** · [Français](../fr/tests.md)
 
-## Three kinds of tests
+## Four kinds of tests
 
 | Test | Real model | When |
 |---|---|---|
 | Code tests | No | At each change |
 | Choice bench | Yes | Before a change of search, text or model |
 | Conversation bench | Yes | Before a release |
+| Trial of an example application | Yes | After a change of the SDK or the protocol |
 
 - **Choice bench**: a request and its correct actions. It measures whether the assistant takes the right one.
 - **Conversation bench**: a complete scenario on the example application. It measures the result, the questions and the approvals.
+- **Example application**: `npm test` in `examples/electron` uses the real window. It corrects a card, stops a request, then starts another one.
+
+Each SDK has its tests without a model in `sdk/<language>/test`, and a small application in `examples/`. All use the same fictional library.
 
 Code tests use a **false model**: it gives answers written in advance, errors included. Online services are replaced by recorded exchanges, without any secret.
 
@@ -29,7 +33,8 @@ Each language has its own sets. The sets of an application stay in its own repos
 
 ## What each measurement writes
 
-Accuracy, presence of the right action in the list, median time, 95th percentile time, memory, models and settings.
+`local-assistant bench` writes the accuracy, the number of steps, the median time before the first text, the median time of the answer and the opening time.
+A request is right if the expected action is executed, with the expected values, and if nothing else changes.
 Time is measured on an idle computer.
 
 ## Training a model
