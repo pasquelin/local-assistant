@@ -6,7 +6,7 @@ Le terminal essaie l'assistant sans application. Il emploie le même moteur.
 
 ## Installer
 
-Chaque [version](https://github.com/pasquelin/local-assistant/releases) donne le programme pour macOS avec une puce Apple, le SDK TypeScript, et leurs empreintes SHA-256 dans `SHA256SUMS`. Le programme n'a pas de signature Apple : une application qui le livre le signe avec son propre certificat.
+Chaque [version](https://github.com/pasquelin/local-assistant/releases) donne le programme pour macOS 13.3 ou plus récent avec une puce Apple, le SDK TypeScript, et leurs empreintes SHA-256 dans `SHA256SUMS`. Le programme n'a pas de signature Apple : une application qui le livre le signe avec son propre certificat.
 
 Pour le construire, il faut [Rust](https://rustup.rs), CMake et un compilateur C++.
 

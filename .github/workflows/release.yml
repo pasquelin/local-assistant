@@ -9,23 +9,22 @@ permissions:
   contents: read
 
 jobs:
-  release:
+  build:
     runs-on: macos-latest
     timeout-minutes: 40
-    permissions:
-      contents: write
     env:
       TAG: ${{ github.ref_name }}
-      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-      - name: The tag gives the version of the program and of the SDK
+      - name: The tag is on main, and gives the version of the program and of the SDK
         run: |
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
           program=$(cargo metadata --format-version 1 --no-deps --locked | jq -r '.packages[] | select(.name == "local-assistant") | .version')
           sdk=$(jq -r .version sdk/typescript/package.json)
           test "$TAG" = "v$program" && test "$TAG" = "v$sdk"
@@ -34,12 +33,11 @@ jobs:
       - run: cargo build --release --locked -p local-assistant
       - name: Prepare the files
         run: |
-          mkdir -p out/program
-          cp target/release/local-assistant LICENSE out/program/
-          node scripts/licences.mjs > out/program/LICENCES.md
-          out/program/local-assistant --version
-          tar -czf "out/local-assistant-$TAG-macos-arm64.tar.gz" -C out/program .
-          rm -r out/program
+          mkdir -p out program
+          cp target/release/local-assistant LICENSE program/
+          node scripts/licences.mjs > program/LICENCES.md
+          program/local-assistant --version
+          tar -czf "out/local-assistant-$TAG-macos-arm64.tar.gz" -C program .
           cp LICENSE sdk/typescript/
           cd sdk/typescript
           npm ci
@@ -49,4 +47,25 @@ jobs:
           cd ../../out
           shasum -a 256 * > SHA256SUMS
           cat SHA256SUMS
-      - run: gh release create "$TAG" out/* --verify-tag --generate-notes --title "$TAG"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release
+          path: out
+          if-no-files-found: error
+
+  # Alone with the right to write: no library runs here.
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: release
+          path: out
+      - run: gh release create "$TAG" out/* --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes --title "$TAG"
+        env:
+          TAG: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
