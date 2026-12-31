@@ -442,9 +442,17 @@ fn a_change_wanted_twice_shows_a_second_card() {
 
 #[test]
 fn a_full_memory_gives_the_cards_back() {
-    let mut trial = Trial::new(vec![Say("One."), Full, Say("Two.")]);
-    trial.ask("Which loans are late?").unwrap();
-    trial.ask("Which loans are late?").unwrap();
+    let mut trial = Trial::new(vec![
+        Say("One."),
+        Say("Two."),
+        Say("Three."),
+        Full,
+        Full,
+        Say("Four."),
+    ]);
+    for _ in 0..4 {
+        trial.ask("Which loans are late?").unwrap();
+    }
     let seen = trial.seen.lock().unwrap();
     let Some((_, messages)) = seen.last() else {
         panic!("no message")
@@ -542,7 +550,7 @@ fn choices_written_as_a_text_stay_separate() {
 fn one_form_carries_several_questions() {
     let form = json!({
         "question": "Which book?", "choices": ["Dune", "Emma"], "several": "true",
-        "more": r#"["How many days?"]"#
+        "more": r#"["How many days?", "", null, {}]"#
     });
     let mut trial = Trial::new(vec![Do("ask_person", form), Say("Thank you.")]);
     trial.desk.answer = Some("Dune");

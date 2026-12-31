@@ -182,9 +182,10 @@ impl Assistant {
         self.talk = Box::new(Closed);
         self.is_open = false;
         self.talk = open()?;
-        self.is_open = true;
         self.transcript.epoch += 1;
-        self.talk.prepare(&self.transcript)
+        self.talk.prepare(&self.transcript)?;
+        self.is_open = true;
+        Ok(())
     }
 
     /// Ends the conversation, and gives its model back for another one, if it still has one.
@@ -330,7 +331,7 @@ impl Assistant {
                 messages.drain(..*start);
                 self.request -= *start;
                 // The cards were in the forgotten messages: the present request takes them back.
-                messages[self.request] = Message::Person(std::mem::take(&mut self.whole));
+                messages[self.request] = Message::Person(self.whole.clone());
                 self.tools.forget_cards();
                 *start
             }

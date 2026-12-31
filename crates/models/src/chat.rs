@@ -24,7 +24,7 @@ fn failure(error: impl std::fmt::Display) -> ModelError {
 }
 
 /// A data can contain the marks of the format. Broken, they are only text.
-pub fn harmless(text: &str) -> String {
+fn harmless(text: &str) -> String {
     let text = unmarked(text);
     // The format can test if a message is empty.
     if text.is_empty() {

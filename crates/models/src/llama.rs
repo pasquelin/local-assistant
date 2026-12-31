@@ -30,7 +30,7 @@ use local_assistant_core::{
 
 use crate::{
     catalog::{Format, Formats},
-    chat::{ChatFormat, Reading, broken, harmless, opens_reasoning, pieces},
+    chat::{ChatFormat, Reading, broken, opens_reasoning, pieces},
 };
 
 /// Every layer goes on the graphics processor when there is one.
@@ -124,12 +124,15 @@ fn open(file: &Path) -> Result<LlamaModel, ModelError> {
         .map_err(|error| failure(format!("{} does not open: {error}", file.display())))
 }
 
-/// The marks that this model declares itself. The tokenizer reads them even in plain text.
-fn marks_of(model: &LlamaModel) -> Vec<String> {
+/// The marks of this model that have one of these attributes.
+fn marks_of(model: &LlamaModel, attributes: &[LlamaTokenAttr]) -> Vec<String> {
     let vocab = model.vocab();
     vocab
         .tokens()
-        .filter(|token| vocab.attr(*token).contains(LlamaTokenAttr::UserDefined))
+        .filter(|token| {
+            let own = vocab.attr(*token);
+            attributes.iter().any(|attribute| own.contains(*attribute))
+        })
         .filter_map(|token| Some(vocab.text(token)?.to_str().ok()?.to_string()))
         // The others are only spaces and usual words.
         .filter(|text| text.len() > 2 && text.starts_with(['<', '[']))
@@ -195,7 +198,8 @@ impl LlamaTalk {
                 context,
                 position: 0,
                 rules: None,
-                marks: marks_of(&model),
+                // The control marks stay plain text by themselves.
+                marks: marks_of(&model, &[LlamaTokenAttr::UserDefined]),
             };
             for job in jobs {
                 let end = writer.write(&job);
@@ -418,10 +422,13 @@ impl Writer<'_> {
 /// Texts to read, and where to send one list of numbers for each.
 type Pooled = (Vec<String>, Sender<Result<Vec<Vec<f32>>, ModelError>>);
 
+/// The format of a ranking model, if its file has one, and its marks.
+type RankParts = (Option<String>, Vec<String>);
+
 fn pooled_worker(
     file: PathBuf,
     pooling: LlamaPoolingType,
-) -> (Worker<Pooled>, Receiver<Result<Option<String>, ModelError>>) {
+) -> (Worker<Pooled>, Receiver<Result<RankParts, ModelError>>) {
     Worker::start(move |jobs: Receiver<Pooled>, ready| {
         let model = open(&file)?;
         let params = LlamaContextParams::default()
@@ -433,11 +440,16 @@ fn pooled_worker(
             .with_embeddings(true)
             .with_pooling_type(pooling);
         let mut context = model.new_context(backend()?, params).map_err(failure)?;
-        ready
-            .send(Ok(model
-                .meta_val_str("tokenizer.chat_template.rerank")
-                .ok()))
-            .map_err(failure)?;
+        let format = model.meta_val_str("tokenizer.chat_template.rerank").ok();
+        let marks = marks_of(
+            &model,
+            &[
+                LlamaTokenAttr::UserDefined,
+                LlamaTokenAttr::Control,
+                LlamaTokenAttr::Unknown,
+            ],
+        );
+        ready.send(Ok((format, marks))).map_err(failure)?;
         for (texts, answer) in jobs {
             let _ = answer.send(pooled(&model, &mut context, &texts));
         }
@@ -455,13 +467,7 @@ fn pooled(
     let tokens: Vec<Vec<LlamaToken>> = texts
         .iter()
         .map(|text| {
-            let mut tokens = Vec::new();
-            tokens.extend(vocab.should_add_bos().then(|| vocab.bos()));
-            for (piece, is_format) in pieces(text) {
-                tokens.extend(vocab.tokenize(piece.as_bytes(), false, is_format));
-            }
-            tokens.extend(vocab.should_add_eos().then(|| vocab.eos()));
-            tokens.extend(vocab.should_add_sep().then(|| vocab.sep()));
+            let mut tokens = vocab.tokenize(text.as_bytes(), true, true);
             if tokens.len() > LONGEST_TEXT {
                 // The end carries the instruction of some models: only the middle is cut.
                 let end = tokens.split_off(tokens.len() - LONGEST_TEXT / 4);
@@ -520,15 +526,18 @@ fn ask(worker: &Worker<Pooled>, texts: Vec<String>) -> Result<Vec<Vec<f32>>, Mod
 pub struct LlamaMeaning {
     worker: Arc<Mutex<Worker<Pooled>>>,
     formats: Formats,
+    /// Broken in the texts: a document cannot choose its own place.
+    marks: Vec<String>,
 }
 
 impl LlamaMeaning {
     pub fn open(file: PathBuf, formats: Formats) -> Result<Self, ModelError> {
         let (worker, opened) = pooled_worker(file, LlamaPoolingType::Unspecified);
-        wait(&opened)?;
+        let (_, marks) = wait(&opened)?;
         Ok(Self {
             worker: Arc::new(Mutex::new(worker)),
             formats,
+            marks,
         })
     }
 }
@@ -542,10 +551,11 @@ impl Meaning for LlamaMeaning {
         let texts = inputs
             .iter()
             .map(|input| match input {
-                Input::Request(own) => request.replace("{text}", own),
+                Input::Request(own) => request.replace("{text}", &broken(own, &self.marks)),
                 Input::Text { title, text: own } => {
                     // The title first: a text can contain the mark of the title.
-                    text.replace("{title}", title).replace("{text}", own)
+                    text.replace("{title}", &broken(title, &self.marks))
+                        .replace("{text}", &broken(own, &self.marks))
                 }
             })
             .collect();
@@ -569,15 +579,18 @@ impl Meaning for LlamaMeaning {
 pub struct LlamaRank {
     worker: Arc<Mutex<Worker<Pooled>>>,
     format: String,
+    /// Broken in the texts: a document cannot change its own score.
+    marks: Vec<String>,
 }
 
 impl LlamaRank {
     pub fn open(file: PathBuf) -> Result<Self, ModelError> {
         let (worker, opened) = pooled_worker(file, LlamaPoolingType::Rank);
-        let format = wait(&opened)?.unwrap_or_else(|| RANK_FORMAT.into());
+        let (format, marks) = wait(&opened)?;
         Ok(Self {
             worker: Arc::new(Mutex::new(worker)),
-            format,
+            format: format.unwrap_or_else(|| RANK_FORMAT.into()),
+            marks,
         })
     }
 }
@@ -588,8 +601,8 @@ impl Rank for LlamaRank {
             .iter()
             .map(|text| {
                 self.format
-                    .replace("{query}", &harmless(request))
-                    .replace("{document}", &harmless(text))
+                    .replace("{query}", &broken(request, &self.marks))
+                    .replace("{document}", &broken(text, &self.marks))
             })
             .collect();
         let worker = self.worker.lock().map_err(failure)?;

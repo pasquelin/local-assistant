@@ -691,10 +691,14 @@ impl Toolbox {
         let mut questions = vec![self.question(given)?];
         let more = match given.get(texts.ask_more.name) {
             Some(Value::Array(more)) => &more[..],
-            Some(Value::Null) | None => &[],
+            None => &[],
             Some(only) => std::slice::from_ref(only),
         };
-        for own in more {
+        let is_empty = |own: &&Value| match own {
+            Value::Object(own) => own.is_empty(),
+            own => own.is_null() || values::plain(own).trim().is_empty(),
+        };
+        for own in more.iter().filter(|own| !is_empty(own)) {
             // A small model often writes only the text of the question.
             let simple = || Values::from_iter([(texts.ask_question.name.into(), own.clone())]);
             questions.push(self.question(&own.as_object().cloned().unwrap_or_else(simple))?);
