@@ -17,6 +17,9 @@ type Key = [u8; 32];
 const MOST_VECTORS: usize = 2000;
 const MOST_LISTS: usize = 4;
 
+/// The file is written after each group: a stop during a long first reading keeps the work done.
+const GROUP: usize = 256;
+
 /// Vectors of one model, for one application.
 pub struct CachedMeaning<M> {
     model: M,
@@ -72,21 +75,21 @@ impl<M: Meaning> Meaning for CachedMeaning<M> {
             .filter(|(key, _)| !known.contains_key(*key))
             .map(|(key, input)| (*key, *input))
             .unzip();
-        if !new.is_empty() {
-            known.extend(missing.into_iter().zip(self.model.vectors(usage, &new)?));
+        for (missing, new) in missing.chunks(GROUP).zip(new.chunks(GROUP)) {
+            let vectors = self.model.vectors(usage, new)?;
+            // A file holds one length: another model can give another one.
+            let length = vectors.first().map_or(0, Vec::len);
+            known.retain(|_, vector| vector.len() == length);
+            known.extend(missing.iter().copied().zip(vectors));
+            // Without this file the start is slower, but right.
+            let _ = write(&file, &known);
         }
         let vectors: Option<Vec<_>> = keys.iter().map(|key| known.get(key).cloned()).collect();
         let vectors = vectors.ok_or_else(|| ModelError::Other("a vector is missing".into()))?;
-        // A file holds one length: another model can give another one.
-        known.retain(|_, vector| vector.len() == vectors[0].len());
         // An application can have several lists: one for each role, or for each language.
-        let is_too_long = known.len() > MOST_VECTORS.max(keys.len() * MOST_LISTS);
-        if is_too_long {
+        if known.len() > MOST_VECTORS.max(keys.len() * MOST_LISTS) {
             let own: HashSet<&Key> = keys.iter().collect();
             known.retain(|key, _| own.contains(key));
-        }
-        if is_too_long || !new.is_empty() {
-            // Without this file the start is slower, but right.
             let _ = write(&file, &known);
         }
         Ok(vectors)
@@ -179,6 +182,29 @@ mod tests {
         assert_eq!(*count.borrow(), 4);
         open("b").vectors(Use::Card, &[text("one")]).unwrap();
         assert_eq!(*count.borrow(), 5);
+    }
+
+    #[test]
+    fn a_stop_keeps_the_groups_already_done() {
+        struct Stopping(usize);
+        impl Meaning for Stopping {
+            fn vectors(&mut self, _: Use, inputs: &[Input]) -> Result<Vec<Vec<f32>>, ModelError> {
+                self.0 = self.0.checked_sub(1).ok_or(ModelError::Full)?;
+                Ok(vec![vec![0.5]; inputs.len()])
+            }
+        }
+        let folder = tempfile::tempdir().unwrap();
+        let texts: Vec<_> = (0..=GROUP).map(|text| text.to_string()).collect();
+        let inputs: Vec<_> = texts
+            .iter()
+            .map(|text| Input::Text { title: "", text })
+            .collect();
+        let read_with = |groups| {
+            let file = folder.path().join("actions");
+            CachedMeaning::new(Stopping(groups), "a", file).vectors(Use::Card, &inputs)
+        };
+        assert!(read_with(1).is_err());
+        assert_eq!(read_with(1).unwrap().len(), GROUP + 1);
     }
 
     #[test]
