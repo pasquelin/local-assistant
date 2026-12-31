@@ -4,7 +4,7 @@ use std::{
     num::NonZeroU32,
     path::{Path, PathBuf},
     sync::{
-        OnceLock,
+        Arc, Mutex, OnceLock,
         mpsc::{self, Receiver, Sender},
     },
     thread::{self, JoinHandle},
@@ -14,12 +14,14 @@ use llama_cpp_2::{
     context::{
         LlamaContext,
         params::{LlamaContextParams, LlamaPoolingType},
+        session::{LlamaStateSeqFlags, SeqState},
     },
     llama_backend::{LlamaBackend, LlamaBackendBuilder},
     llama_batch::LlamaBatch,
     model::{LlamaModel, params::LlamaModelParams},
     sampling::LlamaSampler,
     token::LlamaToken,
+    token_type::LlamaTokenAttr,
 };
 use local_assistant_core::{
     Meaning, ModelError, Rank, Stop, Talk,
@@ -28,7 +30,7 @@ use local_assistant_core::{
 
 use crate::{
     catalog::{Format, Formats},
-    chat::{ChatFormat, Reading, opens_reasoning},
+    chat::{ChatFormat, Reading, broken, opens_reasoning, pieces},
 };
 
 /// Every layer goes on the graphics processor when there is one.
@@ -122,6 +124,21 @@ fn open(file: &Path) -> Result<LlamaModel, ModelError> {
         .map_err(|error| failure(format!("{} does not open: {error}", file.display())))
 }
 
+/// The marks of this model that have one of these attributes.
+fn marks_of(model: &LlamaModel, attributes: &[LlamaTokenAttr]) -> Vec<String> {
+    let vocab = model.vocab();
+    vocab
+        .tokens()
+        .filter(|token| {
+            let own = vocab.attr(*token);
+            attributes.iter().any(|attribute| own.contains(*attribute))
+        })
+        .filter_map(|token| Some(vocab.text(token)?.to_str().ok()?.to_string()))
+        // The others are only spaces and usual words.
+        .filter(|text| text.len() > 2 && text.starts_with(['<', '[']))
+        .collect()
+}
+
 /// A LoRA, already checked, and its strength.
 #[derive(Clone, Debug)]
 pub struct LoraFile {
@@ -180,6 +197,9 @@ impl LlamaTalk {
                 model: &model,
                 context,
                 position: 0,
+                rules: None,
+                // The control marks stay plain text by themselves.
+                marks: marks_of(&model, &[LlamaTokenAttr::UserDefined]),
             };
             for job in jobs {
                 let end = writer.write(&job);
@@ -286,6 +306,10 @@ struct Writer<'a> {
     model: &'a LlamaModel,
     context: LlamaContext<'a>,
     position: usize,
+    /// The last rules read, and the memory of the model after them: they are never read twice.
+    rules: Option<(String, SeqState, usize)>,
+    /// Marks that the tokenizer always reads as one token.
+    marks: Vec<String>,
 }
 
 impl Writer<'_> {
@@ -293,9 +317,27 @@ impl Writer<'_> {
         if job.is_new {
             self.context.clear_kv_cache();
             self.position = 0;
+            if let Some((rules, state, position)) = &self.rules
+                && *rules == job.prompt
+            {
+                if self.context.state_seq_set(state, 0).is_ok() {
+                    self.position = *position;
+                    return Ok((End::Finished, 0));
+                }
+                self.context.clear_kv_cache();
+            }
         }
         let vocab = self.model.vocab();
-        let tokens = vocab.tokenize(job.prompt.as_bytes(), job.is_new, true);
+        let mut tokens = Vec::new();
+        for (piece, is_format) in pieces(&job.prompt) {
+            let is_first = job.is_new && tokens.is_empty();
+            if is_format {
+                tokens.extend(vocab.tokenize(piece.as_bytes(), is_first, true));
+            } else {
+                let data = broken(piece, &self.marks);
+                tokens.extend(vocab.tokenize(data.as_bytes(), is_first, false));
+            }
+        }
         let size = self.context.n_ctx() as usize;
         let room = job
             .limits
@@ -305,6 +347,11 @@ impl Writer<'_> {
         }
         let mut last = self.read(&tokens)?;
         let Some(limits) = job.limits else {
+            // Without this copy the rules are read again: slower, but right.
+            let state = self.context.state_seq_get(0, LlamaStateSeqFlags::empty());
+            self.rules = state
+                .ok()
+                .map(|state| (job.prompt.clone(), state, self.position));
             return Ok((End::Finished, 0));
         };
         let mut sampler = LlamaSampler::greedy();
@@ -375,10 +422,13 @@ impl Writer<'_> {
 /// Texts to read, and where to send one list of numbers for each.
 type Pooled = (Vec<String>, Sender<Result<Vec<Vec<f32>>, ModelError>>);
 
+/// The format of a ranking model, if its file has one, and its marks.
+type RankParts = (Option<String>, Vec<String>);
+
 fn pooled_worker(
     file: PathBuf,
     pooling: LlamaPoolingType,
-) -> (Worker<Pooled>, Receiver<Result<Option<String>, ModelError>>) {
+) -> (Worker<Pooled>, Receiver<Result<RankParts, ModelError>>) {
     Worker::start(move |jobs: Receiver<Pooled>, ready| {
         let model = open(&file)?;
         let params = LlamaContextParams::default()
@@ -390,11 +440,16 @@ fn pooled_worker(
             .with_embeddings(true)
             .with_pooling_type(pooling);
         let mut context = model.new_context(backend()?, params).map_err(failure)?;
-        ready
-            .send(Ok(model
-                .meta_val_str("tokenizer.chat_template.rerank")
-                .ok()))
-            .map_err(failure)?;
+        let format = model.meta_val_str("tokenizer.chat_template.rerank").ok();
+        let marks = marks_of(
+            &model,
+            &[
+                LlamaTokenAttr::UserDefined,
+                LlamaTokenAttr::Control,
+                LlamaTokenAttr::Unknown,
+            ],
+        );
+        ready.send(Ok((format, marks))).map_err(failure)?;
         for (texts, answer) in jobs {
             let _ = answer.send(pooled(&model, &mut context, &texts));
         }
@@ -469,17 +524,20 @@ fn ask(worker: &Worker<Pooled>, texts: Vec<String>) -> Result<Vec<Vec<f32>>, Mod
 /// The model of meaning. Copies share the same model.
 #[derive(Clone)]
 pub struct LlamaMeaning {
-    worker: std::sync::Arc<std::sync::Mutex<Worker<Pooled>>>,
+    worker: Arc<Mutex<Worker<Pooled>>>,
     formats: Formats,
+    /// Broken in the texts: a document cannot choose its own place.
+    marks: Vec<String>,
 }
 
 impl LlamaMeaning {
     pub fn open(file: PathBuf, formats: Formats) -> Result<Self, ModelError> {
         let (worker, opened) = pooled_worker(file, LlamaPoolingType::Unspecified);
-        wait(&opened)?;
+        let (_, marks) = wait(&opened)?;
         Ok(Self {
-            worker: std::sync::Arc::new(std::sync::Mutex::new(worker)),
+            worker: Arc::new(Mutex::new(worker)),
             formats,
+            marks,
         })
     }
 }
@@ -493,10 +551,11 @@ impl Meaning for LlamaMeaning {
         let texts = inputs
             .iter()
             .map(|input| match input {
-                Input::Request(own) => request.replace("{text}", own),
+                Input::Request(own) => request.replace("{text}", &broken(own, &self.marks)),
                 Input::Text { title, text: own } => {
                     // The title first: a text can contain the mark of the title.
-                    text.replace("{title}", title).replace("{text}", own)
+                    text.replace("{title}", &broken(title, &self.marks))
+                        .replace("{text}", &broken(own, &self.marks))
                 }
             })
             .collect();
@@ -515,17 +574,24 @@ impl Meaning for LlamaMeaning {
     }
 }
 
-/// The model that reads the first results again.
+/// The model that reads the first results again. Copies share the same model.
+#[derive(Clone)]
 pub struct LlamaRank {
-    worker: Worker<Pooled>,
+    worker: Arc<Mutex<Worker<Pooled>>>,
     format: String,
+    /// Broken in the texts: a document cannot change its own score.
+    marks: Vec<String>,
 }
 
 impl LlamaRank {
     pub fn open(file: PathBuf) -> Result<Self, ModelError> {
         let (worker, opened) = pooled_worker(file, LlamaPoolingType::Rank);
-        let format = wait(&opened)?.unwrap_or_else(|| RANK_FORMAT.into());
-        Ok(Self { worker, format })
+        let (format, marks) = wait(&opened)?;
+        Ok(Self {
+            worker: Arc::new(Mutex::new(worker)),
+            format: format.unwrap_or_else(|| RANK_FORMAT.into()),
+            marks,
+        })
     }
 }
 
@@ -535,11 +601,12 @@ impl Rank for LlamaRank {
             .iter()
             .map(|text| {
                 self.format
-                    .replace("{query}", request)
-                    .replace("{document}", text)
+                    .replace("{query}", &broken(request, &self.marks))
+                    .replace("{document}", &broken(text, &self.marks))
             })
             .collect();
-        let scores = ask(&self.worker, texts)?;
+        let worker = self.worker.lock().map_err(failure)?;
+        let scores = ask(&worker, texts)?;
         Ok(scores
             .iter()
             .map(|score| score.first().copied().unwrap_or_default())

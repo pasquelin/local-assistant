@@ -7,6 +7,8 @@ use local_assistant_core::{
 };
 use serde_json::{Value, json};
 
+use crate::menu;
+
 /// Executes the actions of an application.
 pub trait Runner {
     fn run(&mut self, action: &str, values: &Values) -> Result<String, String>;
@@ -17,6 +19,13 @@ struct Texts {
     is_final: &'static str,
     new_value: &'static str,
     answer: &'static str,
+    numbers: &'static str,
+    write: &'static str,
+    approve: &'static str,
+    /// No, correct, yes.
+    card: [&'static str; 3],
+    help: &'static str,
+    help_several: &'static str,
     forgotten: &'static str,
 }
 
@@ -45,6 +54,12 @@ const fn texts(language: Language) -> Texts {
             is_final: "Nothing can undo this.",
             new_value: "empty = keep",
             answer: "Your answer: ",
+            numbers: "Your answers, for example 1, 3: ",
+            write: "Enter: send · Escape: close",
+            approve: "Accept?",
+            card: ["No", "Correct the values", "Yes"],
+            help: "Arrows: move · Enter: choose · Escape: close",
+            help_several: "Arrows: move · Space: tick · Enter: send · Escape: close",
             forgotten: "The start of the conversation is forgotten: the memory was full.",
         },
         Language::Fr => Texts {
@@ -52,6 +67,12 @@ const fn texts(language: Language) -> Texts {
             is_final: "Rien ne peut annuler cette action.",
             new_value: "vide = garder",
             answer: "Votre réponse : ",
+            numbers: "Vos réponses, par exemple 1, 3 : ",
+            write: "Entrée : envoyer · Échap : fermer",
+            approve: "Accepter ?",
+            card: ["Non", "Corriger les valeurs", "Oui"],
+            help: "Flèches : se déplacer · Entrée : choisir · Échap : fermer",
+            help_several: "Flèches : se déplacer · Espace : cocher · Entrée : envoyer · Échap : fermer",
             forgotten: "Le début de la conversation est oublié : la mémoire était pleine.",
         },
     }
@@ -98,6 +119,64 @@ fn read_line(prompt: &str) -> Option<String> {
     }
 }
 
+impl Terminal<'_> {
+    fn line(&self, title: &str, help: &str) -> Option<String> {
+        if menu::is_possible() {
+            menu::text(title, help, &self.stop)
+        } else {
+            read_line(&format!("  {title} ({help}) "))
+        }
+    }
+
+    /// The answers to one question. `None` if the person closes it.
+    fn answers(&self, question: &Question) -> Option<Vec<String>> {
+        let texts = texts(self.language);
+        let (title, choices) = (on_one_line(&question.question), &question.choices);
+        let lines: Vec<_> = choices.iter().map(|choice| on_one_line(choice)).collect();
+        let chosen = if choices.is_empty() {
+            return self.line(&title, texts.write).map(|answer| vec![answer]);
+        } else if !menu::is_possible() {
+            say(&format!("\n{title}\n"));
+            for (index, line) in lines.iter().enumerate() {
+                say(&format!("  {}. {line}\n", index + 1));
+            }
+            let help = if question.is_multiple {
+                texts.numbers
+            } else {
+                texts.answer
+            };
+            let answer = read_line(help).filter(|answer| !answer.is_empty())?;
+            let numbers = chosen_numbers(&answer, choices.len(), question.is_multiple);
+            let Some(numbers) = numbers else {
+                return Some(vec![answer]);
+            };
+            numbers
+        } else if question.is_multiple {
+            menu::several(&title, &lines, texts.help_several, &self.stop)?
+        } else {
+            vec![menu::one(&title, &lines, texts.help, &self.stop)?]
+        };
+        Some(
+            chosen
+                .into_iter()
+                .map(|index| choices[index].clone())
+                .collect(),
+        )
+    }
+}
+
+/// `1, 3` gives the first and the third choice. `None` for any other text: it is then the answer.
+fn chosen_numbers(answer: &str, count: usize, is_multiple: bool) -> Option<Vec<usize>> {
+    let numbers = answer
+        .split(',')
+        .map(|part| {
+            let number = part.trim().parse::<usize>().ok()?.checked_sub(1)?;
+            (number < count).then_some(number)
+        })
+        .collect::<Option<Vec<_>>>()?;
+    (is_multiple || numbers.len() == 1).then_some(numbers)
+}
+
 impl Host for Terminal<'_> {
     fn run(&mut self, action: &str, values: &Values) -> Result<String, String> {
         self.runner.run(action, values)
@@ -110,25 +189,36 @@ impl Host for Terminal<'_> {
             say(&format!("{start} {}\n", line));
             start = "│";
         }
-        let reply = read_line(&format!("└ {}", texts.accept))
-            .unwrap_or_default()
-            .to_lowercase();
+        let reply = if menu::is_possible() {
+            say("└\n");
+            // No is first: Enter alone never accepts.
+            let mut lines = vec![
+                ("n", texts.card[0]),
+                ("c", texts.card[1]),
+                ("y", texts.card[2]),
+            ];
+            lines.retain(|(reply, _)| *reply != "c" || !approval.fields.is_empty());
+            let choices: Vec<_> = lines.iter().map(|(_, text)| (*text).to_string()).collect();
+            let chosen = menu::one(texts.approve, &choices, texts.help, &self.stop);
+            lines[chosen.unwrap_or_default()].0.to_string()
+        } else {
+            read_line(&format!("└ {}", texts.accept)).unwrap_or_default()
+        };
         if self.stop.is_stopped() {
             return ApprovalReply::Refused;
         }
-        match reply.as_str() {
+        match reply.to_lowercase().as_str() {
             "y" | "yes" | "o" | "oui" => ApprovalReply::Granted(Values::new()),
-            "c" => {
+            "c" if !approval.fields.is_empty() => {
                 let mut edits = Values::new();
                 for field in &approval.fields {
-                    let prompt = format!(
-                        "  {} [{}, {}]: ",
+                    let title = format!(
+                        "{} [{}]:",
                         on_one_line(&field.label),
                         on_one_line(&plain(&field.value)),
-                        texts.new_value
                     );
                     // A closed input is not a yes.
-                    let Some(value) = read_line(&prompt) else {
+                    let Some(value) = self.line(&title, texts.new_value) else {
                         return ApprovalReply::Refused;
                     };
                     if !value.is_empty() {
@@ -145,21 +235,8 @@ impl Host for Terminal<'_> {
         }
     }
 
-    fn ask(&mut self, question: &Question) -> Option<String> {
-        say(&format!("\n{}\n", question.question));
-        for (index, choice) in question.choices.iter().enumerate() {
-            say(&format!("  {}. {}\n", index + 1, on_one_line(choice)));
-        }
-        let answer = read_line(texts(self.language).answer).filter(|answer| !answer.is_empty())?;
-        let chosen = answer
-            .parse::<usize>()
-            .ok()
-            .and_then(|number| number.checked_sub(1));
-        Some(
-            chosen
-                .and_then(|index| question.choices.get(index).cloned())
-                .unwrap_or(answer),
-        )
+    fn ask(&mut self, questions: &[Question]) -> Option<Vec<Vec<String>>> {
+        questions.iter().map(|own| self.answers(own)).collect()
     }
 
     fn event(&mut self, event: Event) {
@@ -201,7 +278,8 @@ impl Host for Script<'_> {
     }
 
     fn approve(&mut self, approval: &Approval) -> ApprovalReply {
-        let is_allowed = !approval.is_final && self.allowed.contains(&approval.id);
+        let needs_person = approval.is_final || approval.is_repeated;
+        let is_allowed = !needs_person && self.allowed.contains(&approval.id);
         Self::write(&json!({ "type": "approval", "value": approval, "isAllowed": is_allowed }));
         if is_allowed {
             ApprovalReply::Granted(Values::new())
@@ -210,8 +288,8 @@ impl Host for Script<'_> {
         }
     }
 
-    fn ask(&mut self, question: &Question) -> Option<String> {
-        Self::write(&json!({ "type": "question", "value": question }));
+    fn ask(&mut self, questions: &[Question]) -> Option<Vec<Vec<String>>> {
+        Self::write(&json!({ "type": "questions", "value": questions }));
         None
     }
 
@@ -229,12 +307,43 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_repeated_change_waits_for_a_person() {
+        struct Nothing;
+        impl Runner for Nothing {
+            fn run(&mut self, _: &str, _: &Values) -> Result<String, String> {
+                Ok(String::new())
+            }
+        }
+        let mut script = Script {
+            runner: &mut Nothing,
+            allowed: vec!["extend_loan".into()],
+        };
+        let mut card = Approval {
+            id: "extend_loan".into(),
+            ..Approval::default()
+        };
+        assert_ne!(script.approve(&card), ApprovalReply::Refused);
+        card.is_repeated = true;
+        assert_eq!(script.approve(&card), ApprovalReply::Refused);
+    }
+
+    #[test]
+    fn numbers_choose_and_other_texts_are_answers() {
+        assert_eq!(chosen_numbers("2", 3, false), Some(vec![1]));
+        assert_eq!(chosen_numbers("1, 3", 3, true), Some(vec![0, 2]));
+        for text in ["1, 3", "0", "4", "Dune"] {
+            assert_eq!(chosen_numbers(text, 3, false), None);
+        }
+    }
+
+    #[test]
     fn a_value_cannot_rewrite_the_card() {
         let approval = Approval {
             id: "lend_book".into(),
             action: "Lends a book.".into(),
             effect: String::new(),
             is_final: false,
+            is_repeated: false,
             lines: vec![local_assistant_core::approval::ApprovalLine {
                 label: "Note".into(),
                 value: "a\u{1b}[1A\r\nLoan: 42".into(),

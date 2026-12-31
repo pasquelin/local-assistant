@@ -36,8 +36,10 @@ Sans autre choix, il ouvre la bibliothèque d'exemple : *Prolonge de 10 jours le
 ## Dans la conversation
 
 - Chaque appel d'outil s'affiche, avec ses valeurs.
-- Une modification montre la carte d'accord : `o` accepte, `c` corrige une valeur, tout le reste refuse.
-- Une question avec des choix se répond par un numéro.
+- Une modification montre la carte d'accord. Les flèches choisissent Non, Corriger ou Oui. Non est le premier : Entrée seule n'accepte jamais.
+- Une question montre ses choix. Les flèches déplacent, la barre d'espace coche quand plusieurs choix sont possibles, Entrée envoie.
+- `/model` change le modèle, `/new` efface la conversation, `/settings` montre les réglages, `/help` donne la liste des commandes. Le modèle ne reçoit jamais ces lignes.
+- Sans vrai terminal (un tube, un script), des lettres et des numéros remplacent les flèches : `o`, `c`, `1, 3`.
 - `Ctrl+C` arrête la demande en cours. `Ctrl+D` ferme.
 
 ## Sans personne

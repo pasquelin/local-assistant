@@ -11,6 +11,6 @@ contextBridge.exposeInMainWorld('assistant', {
   onEvent: listen('event'),
   onProgress: listen('progress'),
   onApproval: listen('approval'),
-  onQuestion: listen('question'),
+  onQuestions: listen('questions'),
   onCloseCard: listen('close-card'),
 })

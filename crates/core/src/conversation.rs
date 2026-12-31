@@ -19,15 +19,20 @@ use crate::{
 
 /// Same call or same failure repeated: the model goes round in circles.
 const MOST_REPEATS: usize = 3;
+/// A change can be wanted twice: one more call, after the advice not to repeat it.
+const MOST_CHANGES: usize = 4;
 const MOST_FAILURES: usize = 6;
 /// Length kept of an old tool answer, when the memory is full.
 const SHORT_ANSWER: usize = 400;
 
 /// A question for the person. Without choices, they write the answer.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Question {
     pub question: String,
     pub choices: Vec<String>,
+    /// The person can take several choices.
+    pub is_multiple: bool,
 }
 
 /// What the assistant is doing.
@@ -66,8 +71,9 @@ pub trait Host {
     fn run(&mut self, action: &str, values: &Values) -> Result<String, String>;
     /// Shows the card. Any doubt is a refusal.
     fn approve(&mut self, approval: &Approval) -> ApprovalReply;
-    /// Asks the person. `None` if they close the question.
-    fn ask(&mut self, question: &Question) -> Option<String>;
+    /// Asks the person, in one form. Gives the answers to each question, in the same order.
+    /// `None` if they close the form.
+    fn ask(&mut self, questions: &[Question]) -> Option<Vec<Vec<String>>>;
     fn event(&mut self, event: Event);
     /// Date and time of the person, as a text.
     fn now(&self) -> String;
@@ -105,6 +111,10 @@ pub struct Assistant {
     settings: Settings,
     /// Place of the present request in the conversation: it is never forgotten.
     request: usize,
+    /// The present request with every card, for when the older messages are forgotten.
+    whole: String,
+    /// A model answers. Not after a change of model that failed, nor after the end.
+    is_open: bool,
 }
 
 impl Assistant {
@@ -136,6 +146,8 @@ impl Assistant {
             transcript: Transcript::default(),
             settings,
             request: 0,
+            whole: String::new(),
+            is_open: true,
         };
         assistant.transcript.rules = assistant.rules(language);
         assistant.transcript.tools = assistant.tools.cards();
@@ -168,9 +180,22 @@ impl Assistant {
         open: impl FnOnce() -> Result<Box<dyn Talk + Send>, ModelError>,
     ) -> Result<(), ModelError> {
         self.talk = Box::new(Closed);
+        self.is_open = false;
         self.talk = open()?;
         self.transcript.epoch += 1;
-        self.talk.prepare(&self.transcript)
+        self.talk.prepare(&self.transcript)?;
+        self.is_open = true;
+        Ok(())
+    }
+
+    /// Ends the conversation, and gives its model back for another one, if it still has one.
+    pub fn release(&mut self) -> Option<Box<dyn Talk + Send>> {
+        let talk = std::mem::replace(&mut self.talk, Box::new(Closed));
+        std::mem::take(&mut self.is_open).then_some(talk)
+    }
+
+    pub const fn is_open(&self) -> bool {
+        self.is_open
     }
 
     /// Actions close to a text, as the model reads them.
@@ -248,13 +273,16 @@ impl Assistant {
     /// The close actions go with the request: the model saves a search, so the answer comes sooner.
     fn message_of(&mut self, request: &str, host: &dyn Host) -> Result<String, ModelError> {
         let texts = self.tools.texts();
-        let actions = self.tools.close_actions(request)?;
-        let mut parts = vec![fill(texts.now, &[&host.now()])];
-        if !actions.is_empty() {
-            parts.push(format!("{}\n{actions}", texts.close_actions));
-        }
-        parts.push(request.to_string());
-        Ok(parts.join("\n\n"))
+        let [actions, whole] = self.tools.new_actions(request)?;
+        let now = fill(texts.now, &[&host.now()]);
+        let message = |actions: &str| {
+            if actions.is_empty() {
+                return format!("{now}\n\n{request}");
+            }
+            format!("{now}\n\n{}\n{actions}\n\n{request}", texts.close_actions)
+        };
+        self.whole = message(&whole);
+        Ok(message(&actions))
     }
 
     fn reply(
@@ -302,6 +330,9 @@ impl Assistant {
             Some(start) if *start > 0 => {
                 messages.drain(..*start);
                 self.request -= *start;
+                // The cards were in the forgotten messages: the present request takes them back.
+                messages[self.request] = Message::Person(self.whole.clone());
+                self.tools.forget_cards();
                 *start
             }
             _ => messages
@@ -342,7 +373,11 @@ impl Assistant {
                 }
                 Ok(call) => {
                     let call = self.tools.understood(call);
-                    end = watch.start(&call, self.settings.conversation.max_calls);
+                    end = {
+                        let is_done = self.tools.is_done(&call);
+                        let repeats = if is_done { MOST_CHANGES } else { MOST_REPEATS };
+                        watch.start(&call, self.settings.conversation.max_calls, repeats)
+                    };
                     if end.is_err() {
                         (call.tool, Err(texts.cut_call.to_string()))
                     } else {
@@ -424,7 +459,7 @@ struct Watch {
 }
 
 impl Watch {
-    fn start(&mut self, call: &Call, most: usize) -> Result<(), AssistantError> {
+    fn start(&mut self, call: &Call, most: usize, repeats: usize) -> Result<(), AssistantError> {
         if self.calls.values().sum::<usize>() >= most {
             return Err(AssistantError::TooLong);
         }
@@ -433,7 +468,7 @@ impl Watch {
             .entry(json!([call.tool, call.values]).to_string())
             .or_default();
         *times += 1;
-        if *times >= MOST_REPEATS {
+        if *times >= repeats {
             return Err(AssistantError::Stuck(call.tool.clone()));
         }
         Ok(())

@@ -36,8 +36,10 @@ Without another choice, it opens the example library: *Extend the loan of Dune f
 ## In the conversation
 
 - Each tool call is shown, with its values.
-- A change shows the approval card: `y` accepts, `c` corrects a value, everything else refuses.
-- A question with choices is answered with a number.
+- A change shows the approval card. The arrows choose No, Correct or Yes. No is first: Enter alone never accepts.
+- A question shows its choices. The arrows move, the space bar ticks when several choices are possible, Enter sends.
+- `/model` changes the model, `/new` erases the conversation, `/settings` shows the settings, `/help` lists the commands. The model never receives these lines.
+- Without a real terminal (a pipe, a script), letters and numbers replace the arrows: `y`, `c`, `1, 3`.
 - `Ctrl+C` stops the current request. `Ctrl+D` closes.
 
 ## Without a person

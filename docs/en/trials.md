@@ -67,4 +67,15 @@ Code: [`lora.rs`](https://github.com/pasquelin/local-assistant/blob/511ed4bdd3e2
 - The two failures: "Who has Dune at the moment?", and "Marie Durand ne veut plus Germinal, enlève-la de la liste".
 - With the ranking model, the tuning sets gave no better accuracy, and each answer took 1.4 to 2 s more. This model stays optional.
 
+### After the first improvements
+
+The models stay open between two conversations, and the rules and the known cards are not read again. Same busy computer, tuning sets only.
+
+| Set | Right | First text | Whole answer |
+|---|---|---|---|
+| Tuning, French | 21 of 22 | 5.3 s | 6.0 s |
+| Tuning, English | 22 of 22 | 6.5 s | 6.9 s |
+
+One French request passes or fails from one measurement to the next: "Ajoute deux exemplaires de Persuasion de Jane Austen".
+
 To measure again: `local-assistant bench tuning-en --details`.

@@ -155,6 +155,20 @@ pub struct Layered {
     pub origins: BTreeMap<String, Origin>,
     /// Locked settings that a stronger layer tried to change.
     pub ignored: Vec<String>,
+    locked: Vec<String>,
+}
+
+impl Layered {
+    /// The application refuses that the person changes this setting.
+    pub fn is_locked(&self, path: &str) -> bool {
+        is_locked(&self.locked, path)
+    }
+}
+
+fn is_locked(locked: &[String], path: &str) -> bool {
+    locked
+        .iter()
+        .any(|lock| path == lock || path.starts_with(&format!("{lock}.")))
 }
 
 /// Joins the layers. The application can lock settings, with their path: `"locked": ["approval"]`.
@@ -178,11 +192,7 @@ pub fn layered(layers: Vec<(Origin, Value)>) -> Result<Layered, SettingsError> {
             return Err(SettingsError::NotAnObject);
         }
         for (path, value) in leaves(&layer) {
-            let is_locked = origin != Origin::Application
-                && locked
-                    .iter()
-                    .any(|lock| path == *lock || path.starts_with(&format!("{lock}.")));
-            if is_locked {
+            if origin != Origin::Application && is_locked(&locked, &path) {
                 ignored.push(path);
                 continue;
             }
@@ -217,6 +227,7 @@ pub fn layered(layers: Vec<(Origin, Value)>) -> Result<Layered, SettingsError> {
         settings,
         origins,
         ignored,
+        locked,
     })
 }
 
