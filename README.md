@@ -30,7 +30,7 @@ You write "lend this book to Marie until Friday". The assistant:
 4. shows what it will change and waits for your approval;
 5. does it, then gives the result.
 
-It works like a coding agent in a terminal, with two differences. It acts on **your application**, not on code. The model runs **on the computer**, without an online service.
+It works like a coding agent in a terminal, with two differences. It acts on **your application**, not on code. By default the model runs **on the computer**. An online model is possible, if the application and the person allow it.
 
 ## Where it runs
 

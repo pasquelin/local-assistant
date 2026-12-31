@@ -28,6 +28,19 @@ An application can **lock** a setting. The person then cannot change it.
 
 A model is described by its name, licence, address, size and SHA-256 fingerprint. A file with another fingerprint is refused.
 
+## Online model
+
+| Setting | Proposed default | Effect |
+|---|---|---|
+| `online.allowed` | No | The application allows an online model |
+| `online.enabled` | No | The person turned it on, after a warning |
+| `online.provider` | Empty | `claude` or `openai-compatible` |
+| `online.model` | Empty | Model used for the conversation |
+| `online.address` | Address of the provider | Another server that uses the OpenAI format |
+| `online.key` | Empty | Name of the stored key, never the key itself |
+
+The meaning and ranking models stay local.
+
 ## Conversation
 
 | Setting | Proposed default | Effect |

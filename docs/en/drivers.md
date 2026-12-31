@@ -8,12 +8,12 @@ Neither contains search, model or interface.
 
 ## Targets
 
-| Target | Start | Exchange | Proposed order |
+| Target | Start | Exchange | Order |
 |---|---|---|---|
 | Terminal | Same program | Standard input and output | 1 |
-| Electron | Utility process | Internal messages | 2 |
-| Rust, Tauri | Program shipped with the application | Standard input and output | 3 |
-| Web page | Service on the computer | Local WebSocket | 4 |
+| Electron | Utility process | Internal messages | 1 |
+| Rust, Tauri | Program shipped with the application | Standard input and output | 2 |
+| Web page | Service on the computer | Local WebSocket | 3 |
 
 ## Terminal
 
@@ -50,17 +50,17 @@ WebAssembly is a different way to run the models, not a different assistant. To 
 
 All SDKs use the same protocol. The first ones cover the most used languages:
 
-| Language | Applications covered | Proposed order |
+| Language | Applications covered | Order |
 |---|---|---|
 | TypeScript, JavaScript | Electron, Node.js, web | 1 |
 | Rust | Tauri, native applications | 2 |
 | Python | Scripts, tools, data | 3 |
-| C# | Windows, Unity | On request |
-| Java, Kotlin | Desktop, servers | On request |
+| C# | Windows, Unity | 4 |
+| Java, Kotlin | Desktop, servers | 5 |
 | Swift | macOS | On request |
 | Go | Tools, servers | On request |
 
-If the protocol is ACP, its existing kits do part of the work. An SDK then adds only the start of the program, the actions and the approval card.
+If the ACP trial succeeds, its existing kits do part of the work. An SDK then adds only the start of the program, the actions and the approval card.
 
 ## Conformity
 

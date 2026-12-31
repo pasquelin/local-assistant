@@ -30,7 +30,7 @@ Tu écris « prête ce livre à Marie jusqu'à vendredi ». L'assistant :
 4. montre ce qu'il va changer et attend ton accord ;
 5. exécute, puis donne le résultat.
 
-Il fonctionne comme un agent de code dans un terminal, avec deux différences. Il agit sur **ton application**, pas sur du code. Le modèle tourne **sur l'ordinateur**, sans service en ligne.
+Il fonctionne comme un agent de code dans un terminal, avec deux différences. Il agit sur **ton application**, pas sur du code. Par défaut, le modèle tourne **sur l'ordinateur**. Un modèle en ligne est possible, si l'application et la personne le permettent.
 
 ## Où il fonctionne
 

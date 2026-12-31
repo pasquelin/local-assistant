@@ -19,9 +19,17 @@ The assistant has no rights of its own. It acts with the session of the person. 
 
 ## Data
 
-- The request and the data stay on the computer, unless an action or an MCP server sends them.
+- With a local model, the request and the data stay on the computer, unless an action or an MCP server sends them.
 - By default the log does not contain the exchanges.
 - No usage data is sent.
+
+## Online model
+
+- It is off by default. The application must allow it, then the person turns it on.
+- The warning names the service and says what leaves: the request, the data read and the answers.
+- The interface always shows that an online model is in use.
+- The assistant never goes from local to online by itself, even after a failure.
+- The key stays in the protected storage of the system. It never goes to a page or to the log.
 
 ## Model files
 
