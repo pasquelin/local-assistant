@@ -51,6 +51,12 @@ L'assistant n'a aucun droit propre. Il agit avec la session de la personne. L'ap
 - `log.exchanges` ajoute les demandes, les valeurs, les réponses et les textes d'erreur. Des données personnelles restent alors dans le fichier. Le programme montre un avertissement à chaque départ.
 - Seul l'utilisateur de la session peut lire le fichier. Pour l'effacer, supprime `log.jsonl` et `log.old.jsonl`.
 
+## Un autre assistant
+
+Avec `mcp.serve`, l'application ouverte écoute seulement sur `127.0.0.1`. Un programme doit d'abord donner un jeton, nouveau à chaque démarrage. Seule la session de la personne peut lire le fichier qui le contient, et ce fichier disparaît à la fermeture de l'application.
+
+Un programme lancé dans la session de la personne peut lire ce fichier, comme ses autres fichiers. Il peut alors lire des données sans carte, si `approval.read` vaut `allow`. Il ne peut rien modifier sans la carte de l'application.
+
 ## Service local
 
 Ces règles valent quand une page web parle à un service sur l'ordinateur :

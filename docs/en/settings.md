@@ -123,6 +123,12 @@ To use it, set `models.conversation` to `online`, or write `/model online`. The 
 local-assistant --set online.allowed=true --set models.conversation=online
 ```
 
+## Other assistants
+
+| Setting | Default | Effect |
+|---|---|---|
+| `mcp.serve` | `false` | Another assistant of this computer can use the actions of the open application: see [MCP](mcp.md) |
+
 ## Log
 
 | Setting | Default | Effect |

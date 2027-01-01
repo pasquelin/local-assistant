@@ -31,6 +31,9 @@ public sealed class AssistantClient : IAsyncDisposable
 
     /// <summary>Cancelled when the person stops the request. Each request has its own.</summary>
     private CancellationTokenSource _stopped = new();
+
+    // The card that another assistant asks for: a stop of the request does not close it.
+    private CancellationTokenSource _outer = new();
     private string? _session;
     private bool _isBusy;
     private Task? _closing;
@@ -351,6 +354,18 @@ public sealed class AssistantClient : IAsyncDisposable
         }
 
         Guard(stopped.Cancel);
+        CloseOuterCard();
+    }
+
+    private void CloseOuterCard()
+    {
+        CancellationTokenSource outer;
+        lock (_lock)
+        {
+            outer = _outer;
+        }
+
+        Guard(outer.Cancel);
     }
 
     /// <summary>An error of the interface is told to the application, never to the program.</summary>
@@ -483,7 +498,15 @@ public sealed class AssistantClient : IAsyncDisposable
                 CancellationToken stopped;
                 lock (_lock)
                 {
-                    stopped = _stopped.Token;
+                    if (parameters?["sessionId"]?.ToString() == "outer")
+                    {
+                        _outer = new CancellationTokenSource();
+                        stopped = _outer.Token;
+                    }
+                    else
+                    {
+                        stopped = _stopped.Token;
+                    }
                 }
 
                 _ = Task.Run(() => ShowAsync(id, parameters, stopped), CancellationToken.None);
@@ -497,6 +520,9 @@ public sealed class AssistantClient : IAsyncDisposable
                     Guard(() => _host.OnEvent(update));
                 }
 
+                break;
+            case "_local-assistant/card-closed":
+                CloseOuterCard();
                 break;
             case "_local-assistant/not-kept":
                 var reason = parameters?["reason"]?.ToString() ?? "";

@@ -123,6 +123,12 @@ Pour l'employer, mets `models.conversation` à `online`, ou écris `/model onlin
 local-assistant --set online.allowed=true --set models.conversation=online
 ```
 
+## Autres assistants
+
+| Réglage | Défaut | Effet |
+|---|---|---|
+| `mcp.serve` | `false` | Un autre assistant de cet ordinateur peut employer les actions de l'application ouverte : voir [MCP](mcp.md) |
+
 ## Journal
 
 | Réglage | Défaut | Effet |

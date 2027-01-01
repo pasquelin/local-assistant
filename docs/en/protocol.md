@@ -222,6 +222,7 @@ With the setting `conversation.keep`, the engine keeps each conversation on this
 | `_local-assistant/run` | To the application | `sessionId`, `action`, `values`. Answer: `text`, `isError` |
 | `elicitation/create` | To the application | Card or form of questions. The whole card is in `_meta["local-assistant/approval"]`, the questions in `_meta["local-assistant/questions"]` |
 | `session/request_permission` | To the application | Simple approval, if the application announced no form |
+| `_local-assistant/card-closed` | To the application | Another assistant no longer waits for its card: close it. The cards of another assistant have the session `outer`, and `session/cancel` does not close them |
 | `_local-assistant/not-kept` | To the application | `reason`: the last answer is not in the file of the conversation |
 | `_local-assistant/forgotten` | To the application | `count`: messages removed because the memory was full |
 | `_local-assistant/models/list` | To the engine | Answer: `models`, with `isPresent` and `isChosen` |

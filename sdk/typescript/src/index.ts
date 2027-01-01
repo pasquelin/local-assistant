@@ -33,6 +33,7 @@ export type * from './types.ts'
 
 const APPLICATION = 'local-assistant/application'
 const NAME = 'local-assistant/name'
+const OUTER = 'outer'
 const APPROVAL = 'local-assistant/approval'
 const QUESTIONS = 'local-assistant/questions'
 const PROBLEMS = 'local-assistant/problems'
@@ -93,6 +94,8 @@ export class LocalAssistant {
   #isBusy = false
   /** Closes the card or the question when the request stops. */
   #turn = new AbortController()
+  /** The card that another assistant asks for: a stop of the request does not close it. */
+  #outer = new AbortController()
 
   private constructor(options: Options, child: ChildProcess, link: ClientConnection) {
     this.#options = options
@@ -127,6 +130,7 @@ export class LocalAssistant {
       .onNotification('_local-assistant/forgotten', parsed<{ count: number }>, ({ params }) =>
         assistant.#told(() => options.onEvent?.({ type: 'forgotten', count: params.count })),
       )
+      .onNotification('_local-assistant/card-closed', parsed<{ sessionId: string }>, () => assistant.#outer.abort())
       .onNotification('_local-assistant/not-kept', parsed<{ reason: string }>, ({ params }) =>
         assistant.#told(() => options.onEvent?.({ type: 'notKept', reason: params.reason })),
       )
@@ -136,7 +140,10 @@ export class LocalAssistant {
       .connect(ndJsonStream(Writable.toWeb(child.stdin), Readable.toWeb(child.stdout)))
     assistant = new LocalAssistant(options, child, link)
     // A program that stopped cannot receive the answer of a card.
-    child.once('exit', () => assistant.#turn.abort())
+    child.once('exit', () => {
+      assistant.#turn.abort()
+      assistant.#outer.abort()
+    })
     try {
       await link.agent.request(methods.agent.initialize, {
         protocolVersion: PROTOCOL_VERSION,
@@ -260,6 +267,7 @@ export class LocalAssistant {
   /** Stops the program: the memory is free, and a conversation that is not kept is erased. */
   async close(): Promise<void> {
     this.#turn.abort()
+    this.#outer.abort()
     this.#link.close()
     if (this.#child.exitCode !== null || this.#child.signalCode !== null) return
     const ended = once(this.#child, 'exit')
@@ -330,8 +338,13 @@ export class LocalAssistant {
     }
   }
 
-  async #show(params: { _meta?: { [name: string]: unknown } | null }): Promise<CreateElicitationResponse> {
-    const { signal } = this.#turn
+  async #show(params: {
+    sessionId?: unknown
+    _meta?: { [name: string]: unknown } | null
+  }): Promise<CreateElicitationResponse> {
+    const isOuter = params.sessionId === OUTER
+    if (isOuter) this.#outer = new AbortController()
+    const { signal } = isOuter ? this.#outer : this.#turn
     // The card of a stopped request can arrive after the stop.
     if (signal.aborted) return { action: 'decline' }
     const isStopped = once(signal, 'abort').then(() => null)

@@ -38,6 +38,7 @@ from .types import (
     Values,
 )
 
+OUTER = "outer"
 APPROVAL = "local-assistant/approval"
 QUESTIONS = "local-assistant/questions"
 #: Time given to the program to free its memory before it is killed.
@@ -91,6 +92,7 @@ class LocalAssistant:
         own._is_busy = False
         own._is_stopped = False
         own._cards = set()
+        own._outer_cards = set()
         own._tasks = set()
         own._closing = None
         options = ["--settings", compact(settings)] if settings else []
@@ -107,7 +109,7 @@ class LocalAssistant:
         assert reader and writer and errors
         own._reason = []
         own._errors = asyncio.create_task(own._repeat(errors))
-        own._link = Link(reader, writer, own._receive, own._close_cards)
+        own._link = Link(reader, writer, own._receive, own._end_cards)
         try:
             capabilities: Json = {"elicitation": {"form": {}}}
             hello = {"protocolVersion": 1, "clientCapabilities": capabilities}
@@ -137,6 +139,8 @@ class LocalAssistant:
     _is_stopped: bool
     #: Closed when the request stops.
     _cards: set[asyncio.Task[None]]
+    _outer_cards: set[asyncio.Task[None]]
+    """Cards that another assistant asks for: a stop of the request does not close them."""
     _tasks: set[asyncio.Task[None]]
     _closing: asyncio.Task[None] | None
 
@@ -243,6 +247,14 @@ class LocalAssistant:
         for card in self._cards:
             card.cancel()
 
+    def _close_outer_cards(self) -> None:
+        for card in self._outer_cards:
+            card.cancel()
+
+    def _end_cards(self) -> None:
+        self._close_cards()
+        self._close_outer_cards()
+
     async def use_model(self, id: str) -> None:
         """Changes the conversation model, and keeps the conversation."""
         params = {"sessionId": self._opened(), "configId": "model", "value": id}
@@ -280,7 +292,7 @@ class LocalAssistant:
         await asyncio.shield(self._closing)
 
     async def _end(self) -> None:
-        self._close_cards()
+        self._end_cards()
         self._link.cut()
         try:
             await asyncio.wait_for(self._process.wait(), CLOSE_TIME)
@@ -322,11 +334,14 @@ class LocalAssistant:
         if method == "_local-assistant/run" and id is not None:
             self._start(self._tasks, self._answer_run(id, params["action"], params["values"]))
         elif method == "elicitation/create" and id is not None:
+            meta = params.get("_meta") or {}
+            if params.get("sessionId") == OUTER:
+                self._show(self._outer_cards, id, meta)
             # The card of a stopped request can arrive after the stop.
-            if self._is_stopped:
+            elif self._is_stopped:
                 self._link.send({"id": id, "result": {"action": "decline"}})
             else:
-                self._start(self._cards, self._answer_card(id, params.get("_meta") or {}))
+                self._show(self._cards, id, meta)
         elif id is not None:
             error = {"code": -32601, "message": "Method not found"}
             self._link.send({"id": id, "error": error})
@@ -335,6 +350,8 @@ class LocalAssistant:
                 self._told(self._on_event, event)
         elif method == "_local-assistant/forgotten":
             self._told(self._on_event, Forgotten(params["count"]))
+        elif method == "_local-assistant/card-closed":
+            self._close_outer_cards()
         elif method == "_local-assistant/not-kept":
             self._told(self._on_event, NotKept(params["reason"]))
         elif method == "_local-assistant/online":
@@ -356,10 +373,11 @@ class LocalAssistant:
             logging.getLogger("local_assistant").exception("on_error failed")
 
     @staticmethod
-    def _start(tasks: set[asyncio.Task[None]], work: Coroutine[None, None, None]) -> None:
+    def _start(tasks: set[asyncio.Task[None]], work: Coroutine[None, None, None]) -> asyncio.Task[None]:
         task = asyncio.create_task(work)
         tasks.add(task)
         task.add_done_callback(tasks.discard)
+        return task
 
     async def _answer_run(self, id: Json, action: str, values: Values) -> None:
         is_error = False
@@ -379,17 +397,24 @@ class LocalAssistant:
                 self._failed(error)
         self._link.send({"id": id, "result": {"text": text, "isError": is_error}})
 
-    async def _answer_card(self, id: Json, meta: Json) -> None:
+    def _show(self, cards: set[asyncio.Task[None]], id: Json, meta: Json) -> None:
         content: Json = None
-        try:
-            content = await self._content(meta)
-        except Exception as error:
-            self._failed(error)
-        finally:
-            # A card answered after the stop is not a yes.
-            is_yes = content is not None and not self._is_stopped
+
+        async def work() -> None:
+            nonlocal content
+            try:
+                content = await self._content(meta)
+            except Exception as error:
+                self._failed(error)
+
+        def answer(card: asyncio.Task[None]) -> None:
+            # A card closed before its first step answers too. Answered after the stop, it is not a yes.
+            is_stopped = card.cancelled() or (cards is self._cards and self._is_stopped)
+            is_yes = content is not None and not is_stopped
             result = {"action": "accept", "content": content} if is_yes else {"action": "decline"}
             self._link.send({"id": id, "result": result})
+
+        self._start(cards, work()).add_done_callback(answer)
 
     async def _content(self, meta: Json) -> Values | None:
         if APPROVAL in meta:

@@ -51,6 +51,12 @@ The assistant has no rights of its own. It acts with the session of the person. 
 - `log.exchanges` adds the requests, the values, the answers and the error texts. Personal data then stays in the file. The program shows a warning at each start.
 - Only the user of the session can read the file. To erase it, delete `log.jsonl` and `log.old.jsonl`.
 
+## Another assistant
+
+With `mcp.serve`, the open application listens on `127.0.0.1` only. A program must first give a token, new at each start. The file that contains it can be read only by the session of the person, and disappears when the application closes.
+
+A program that runs in the session of the person can read this file, as it can read their other files. It can then read data without a card, if `approval.read` is `allow`. It cannot change anything without the card of the application.
+
 ## Local service
 
 These rules apply when a web page talks to a service on the computer:

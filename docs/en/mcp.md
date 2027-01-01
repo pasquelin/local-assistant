@@ -3,7 +3,7 @@
 **English** · [Français](../fr/mcp.md)
 
 The [Model Context Protocol](https://modelcontextprotocol.io) lets an assistant use the tools of another program.
-Direction 1 works. Direction 2 is planned.
+Both directions work: the assistant uses other servers, and another assistant uses the application.
 
 ## Direction 1: the assistant uses MCP servers
 
@@ -48,11 +48,47 @@ A small model makes errors when it sees many tools. The engine does not show the
 2. It puts them in the same search as the actions of the application.
 3. The model sees only the few tools close to the request.
 
-## Direction 2: the application becomes an MCP server
+## Direction 2: another assistant uses the application
 
-The same actions can serve another assistant. The engine will provide a server with three tools: search, read, act.
+Another assistant of the same computer can use the actions of an open application. The application allows it with a setting, off by default:
 
-Approval is still asked **by the application**, even when the assistant is external.
+```json
+{ "mcp": { "serve": true } }
+```
+
+Then the person adds this server to the other assistant, with the name that the application gives to its session:
+
+```json
+{
+  "mcpServers": {
+    "library": {
+      "command": "local-assistant",
+      "args": ["mcp", "connect", "Library"]
+    }
+  }
+}
+```
+
+The other assistant receives three tools. Their names are always in English.
+
+| Tool | Values | Effect |
+|---|---|---|
+| `search` | `request` | Finds the possible actions, with their identifiers and their values |
+| `read` | `action`, `values`, `page` | Reads data |
+| `act` | `action`, `values` | Changes data, after the approval of the person |
+
+| Rule | Reason |
+|---|---|
+| The application shows the card, and its first line tells who asks | The person decides in the application that they know |
+| Each change asks, even if `approval.write` is `allow` | This setting speaks of the assistant of the application only |
+| The name of the other assistant is only what it says | Another program can take the same name |
+| `read` follows `approval.read`, and its answer goes to the other assistant | This assistant can be online: choose `ask` for private data |
+| Only the actions of the application are given, not those of its MCP servers | The other assistant can use these servers itself |
+| The actions come with the first session of the application, and stop when it closes | Nothing stays open behind the person |
+| If the other assistant leaves or cancels, the card closes | A late yes must change nothing |
+| The calls run one at a time | Two cards never mix |
+
+If the application is closed, the other assistant reads a message that asks to open it. It finds the application again at the next call.
 
 ## Two ways to connect an application
 

@@ -2,7 +2,7 @@
 
 [English](../en/architecture.md) · **Français**
 
-La page web et le serveur MCP sont prévus ; le reste existe. Le code est dans `crates` : `core` (conversation, recherche, accords, sans fichier ni réseau), `models` (fichiers, llama.cpp, services en ligne), `cli` (terminal, ACP, client MCP). Les SDK sont dans `sdk`. Les points ouverts sont dans les [décisions](decisions.md).
+La page web est prévue ; le reste existe. Le code est dans `crates` : `core` (conversation, recherche, accords, sans fichier ni réseau), `models` (fichiers, llama.cpp, services en ligne), `cli` (terminal, ACP, client et serveur MCP). Les SDK sont dans `sdk`. Les points ouverts sont dans les [décisions](decisions.md).
 
 ## Vue d'ensemble
 

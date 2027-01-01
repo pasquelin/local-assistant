@@ -3,7 +3,7 @@
 [English](../en/mcp.md) · **Français**
 
 Le [Model Context Protocol](https://modelcontextprotocol.io) permet à un assistant d'employer les outils d'un autre programme.
-Le sens 1 fonctionne. Le sens 2 est prévu.
+Les deux sens marchent : l'assistant emploie d'autres serveurs, et un autre assistant emploie l'application.
 
 ## Sens 1 : l'assistant emploie des serveurs MCP
 
@@ -48,11 +48,47 @@ Un petit modèle se trompe quand il voit beaucoup d'outils. Le moteur ne les mon
 2. Il les range dans la même recherche que les actions de l'application.
 3. Le modèle voit seulement les quelques outils proches de la demande.
 
-## Sens 2 : l'application devient un serveur MCP
+## Sens 2 : un autre assistant emploie l'application
 
-Les mêmes actions peuvent servir à un autre assistant. Le moteur fournira un serveur avec trois outils : chercher, lire, agir.
+Un autre assistant du même ordinateur peut employer les actions d'une application ouverte. L'application le permet par un réglage, éteint par défaut :
 
-L'accord reste demandé **par l'application**, même quand l'assistant est extérieur.
+```json
+{ "mcp": { "serve": true } }
+```
+
+La personne ajoute ensuite ce serveur à l'autre assistant, avec le nom que l'application donne à sa session :
+
+```json
+{
+  "mcpServers": {
+    "library": {
+      "command": "local-assistant",
+      "args": ["mcp", "connect", "Library"]
+    }
+  }
+}
+```
+
+L'autre assistant reçoit trois outils. Leurs noms sont toujours en anglais.
+
+| Outil | Valeurs | Effet |
+|---|---|---|
+| `search` | `request` | Trouve les actions possibles, avec leurs identifiants et leurs valeurs |
+| `read` | `action`, `values`, `page` | Lit des données |
+| `act` | `action`, `values` | Modifie des données, après l'accord de la personne |
+
+| Règle | Raison |
+|---|---|
+| L'application montre la carte, et sa première ligne dit qui demande | La personne décide dans l'application qu'elle connaît |
+| Chaque modification demande, même si `approval.write` vaut `allow` | Ce réglage parle seulement de l'assistant de l'application |
+| Le nom de l'autre assistant est seulement ce qu'il dit | Un autre programme peut prendre le même nom |
+| `read` suit `approval.read`, et sa réponse part vers l'autre assistant | Cet assistant peut être en ligne : choisis `ask` pour des données privées |
+| Seules les actions de l'application sont données, pas celles de ses serveurs MCP | L'autre assistant peut employer ces serveurs lui-même |
+| Les actions viennent avec la première session de l'application, et s'arrêtent à sa fermeture | Rien ne reste ouvert à l'insu de la personne |
+| Si l'autre assistant part ou annule, la carte se ferme | Un oui tardif ne doit rien modifier |
+| Les appels passent un par un | Deux cartes ne se mélangent jamais |
+
+Si l'application est fermée, l'autre assistant lit un message qui demande de l'ouvrir. Il retrouve l'application à l'appel suivant.
 
 ## Deux façons de brancher une application
 
