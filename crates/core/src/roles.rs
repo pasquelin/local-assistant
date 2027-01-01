@@ -4,6 +4,7 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
+use serde::Serialize;
 use serde_json::Value;
 
 /// Stops a request from another thread.
@@ -95,8 +96,24 @@ pub struct Reply {
     pub tokens: usize,
 }
 
+/// A conversation model that is not on the computer.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OnlineUse {
+    /// The service that receives the conversation.
+    pub address: String,
+    pub model: String,
+    /// Text that the service can write for a whole request, reasoning included.
+    pub turn_tokens: usize,
+}
+
 /// The conversation model.
 pub trait Talk {
+    /// Where the conversation goes, if it leaves the computer.
+    fn online(&self) -> Option<OnlineUse> {
+        None
+    }
+
     /// Reads the rules and the tools in advance, so that the first answer comes sooner.
     fn prepare(&mut self, _: &Transcript) -> Result<(), ModelError> {
         Ok(())

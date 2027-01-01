@@ -28,7 +28,10 @@ use agent_client_protocol::{
 };
 use local_assistant_core::{
     Application, Approval, ApprovalReply, Assistant, AssistantError, Event, Host, Language,
-    Question, Stop, shown,
+    Question, Stop,
+    roles::OnlineUse,
+    settings::ONLINE,
+    shown,
     values::{Values, plain},
 };
 use local_assistant_models::{ModelCard, Role};
@@ -41,6 +44,7 @@ use crate::{
     desk::{card_lines, now, on_one_line},
     engine::{self, Chosen, Opened},
     mcp::{self, Server, Servers},
+    online,
 };
 
 /// Description of the application, in the `_meta` of `session/new`.
@@ -102,6 +106,45 @@ struct Progress {
     bytes: u64,
 }
 
+/// The person agreed to send the conversation to this service.
+#[derive(Clone, Serialize, Deserialize, JsonRpcRequest)]
+#[request(method = "_local-assistant/online/accept", response = OnlineResponse)]
+struct AcceptOnline {
+    application: String,
+    address: String,
+    key: Option<String>,
+}
+
+/// A request is written in the traces of the library: the key never is.
+impl std::fmt::Debug for AcceptOnline {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            formatter,
+            "AcceptOnline({}, {})",
+            self.application, self.address
+        )
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, JsonRpcRequest)]
+#[request(method = "_local-assistant/online/refuse", response = OnlineResponse)]
+struct RefuseOnline {
+    application: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, JsonRpcResponse)]
+struct OnlineResponse {}
+
+/// The conversation leaves the computer for this request.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonRpcNotification)]
+#[notification(method = "_local-assistant/online")]
+#[serde(rename_all = "camelCase")]
+struct UsesOnline {
+    session_id: SessionId,
+    address: String,
+    model: String,
+}
+
 /// The person must know that the assistant does not remember everything.
 #[derive(Clone, Debug, Serialize, Deserialize, JsonRpcNotification)]
 #[notification(method = "_local-assistant/forgotten")]
@@ -128,6 +171,9 @@ struct ModelState {
     is_present: bool,
     /// The settings use this model.
     is_chosen: bool,
+    /// Service that receives the conversation. Absent: the model is on the computer.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    online: Option<String>,
 }
 
 type Connection = ConnectionTo<Client>;
@@ -163,6 +209,8 @@ struct Service {
     count: AtomicUsize,
     has_forms: AtomicBool,
     downloads: Mutex<HashMap<String, Stop>>,
+    /// Name of the last application that opened a conversation.
+    application: Mutex<String>,
 }
 
 /// One request. The conversation is free again when it ends, even after a failure.
@@ -233,15 +281,77 @@ impl Service {
                 bytes: model.bytes,
                 is_present: self.config.store.is_present(model),
                 is_chosen: chosen.all().any(|own| own.id == model.id),
+                online: None,
             })
+            .chain(self.online_state()?)
             .collect();
         Ok(ModelsResponse { models })
     }
 
-    /// The conversation models on the computer: the person can change during a session.
+    /// The online model, if the application allows it. Present: the person agreed.
+    fn online_state(&self) -> Result<Option<ModelState>, Error> {
+        if !online::is_allowed(&self.config) {
+            return Ok(None);
+        }
+        let address = online::service(&self.config).map_err(failure)?;
+        Ok(Some(ModelState {
+            id: ONLINE.into(),
+            role: Role::Conversation,
+            name: self.config.layered.settings.online.model.clone(),
+            publisher: address.clone(),
+            license: String::new(),
+            bytes: 0,
+            is_present: self.is_online_accepted()?,
+            is_chosen: online::is_chosen(&self.config),
+            online: Some(address),
+        }))
+    }
+
+    fn is_online_accepted(&self) -> Result<bool, Error> {
+        let application = lock(&self.application);
+        online::is_accepted(&self.config, &application).map_err(failure)
+    }
+
+    /// Without the agreement of the person, the application receives what it must show them.
+    fn check_online(&self) -> Result<(), Error> {
+        online::service(&self.config).map_err(|error| refused(error.to_string()))?;
+        if self.is_online_accepted()? {
+            return Ok(());
+        }
+        let warning = online::warning(&self.config).map_err(failure)?;
+        Err(refused(json!({ "onlineModel": warning })))
+    }
+
+    fn accept_online(&self, request: &AcceptOnline) -> Result<OnlineResponse, Error> {
+        let AcceptOnline {
+            application,
+            address,
+            key,
+        } = request;
+        online::accept(&self.config, application, address, key.as_deref())
+            .map_err(|error| refused(format!("{error:#}")))?;
+        Ok(OnlineResponse {})
+    }
+
+    /// The conversation in progress stops too, if it uses the service.
+    fn refuse_online(&self, request: &RefuseOnline) -> Result<OnlineResponse, Error> {
+        let uses = |session: &mut Arc<Session>| *lock(&session.model) == ONLINE;
+        if let Some(session) = lock(&self.session).take_if(uses) {
+            session.stop();
+        }
+        online::refuse(&self.config, &request.application)
+            .map_err(|error| failure(format!("{error:#}")))?;
+        Ok(OnlineResponse {})
+    }
+
+    /// The conversation models that are ready: the person can change during a session.
     fn options(&self, current: &str) -> Vec<SessionConfigOption> {
+        let online = self.online_state().ok().flatten();
+        let online = online.filter(|model| model.is_present);
         let models: Vec<_> = engine::present(&self.config)
-            .map(|model| SessionConfigSelectOption::new(model.id.clone(), model.name.clone()))
+            .map(|model| (model.id.clone(), model.name.clone()))
+            .chain(online.map(|model| (model.id, model.name)))
+            .map(|(id, name)| SessionConfigSelectOption::new(id, name))
             .collect();
         vec![SessionConfigOption::select(
             MODEL,
@@ -271,10 +381,14 @@ impl Service {
             }
             None => engine::unnamed(),
         };
+        lock(&self.application).clone_from(&application.name);
         let mut missing = self.models()?.models;
-        missing.retain(|model| model.is_chosen && !model.is_present);
+        missing.retain(|model| model.is_chosen && !model.is_present && model.online.is_none());
         if !missing.is_empty() {
             return Err(refused(json!({ "missingModels": missing })));
+        }
+        if online::is_chosen(&self.config) {
+            self.check_online()?;
         }
         let mut opened = lock(&self.opened);
         // The former conversation ends. Its model stays open, but keeps nothing of it.
@@ -370,16 +484,28 @@ impl Service {
         if request.config_id.to_string() != MODEL {
             return Err(refused("unknown option"));
         }
-        let model = engine::chosen(&self.config.catalog, &id, Role::Conversation)
-            .map_err(|error| refused(error.to_string()))?;
-        if !self.config.store.is_present(model) {
-            return Err(refused("this model is not on this computer"));
+        if id == ONLINE {
+            self.check_online()?;
+        } else {
+            let model = engine::chosen(&self.config.catalog, &id, Role::Conversation)
+                .map_err(|error| refused(error.to_string()))?;
+            if !self.config.store.is_present(model) {
+                return Err(refused("this model is not on this computer"));
+            }
         }
         let Ok(mut assistant) = session.assistant.try_lock() else {
             return Err(refused("a request is already in progress"));
         };
         let mut current = lock(&session.model);
-        engine::switch(&self.config, &mut assistant, &mut current, &id).map_err(failure)?;
+        let application = lock(&self.application).clone();
+        engine::switch(
+            &self.config,
+            &application,
+            &mut assistant,
+            &mut current,
+            &id,
+        )
+        .map_err(failure)?;
         Ok(SetSessionConfigOptionResponse::new(self.options(&id)))
     }
 
@@ -702,6 +828,13 @@ impl Host for Remote<'_> {
                     fields,
                 )));
             }
+            Event::Online(OnlineUse { address, model, .. }) => {
+                let _ = self.link.send_notification(UsesOnline {
+                    session_id: self.session.id.clone(),
+                    address,
+                    model,
+                });
+            }
             Event::Forgotten(count) => {
                 let session_id = self.session.id.clone();
                 let _ = self.link.send_notification(Forgotten { session_id, count });
@@ -735,6 +868,7 @@ pub async fn serve(config: Config) -> anyhow::Result<()> {
         count: AtomicUsize::new(1),
         has_forms: AtomicBool::new(false),
         downloads: Mutex::default(),
+        application: Mutex::default(),
     });
     macro_rules! with {
         ($name:ident) => {
@@ -750,6 +884,8 @@ pub async fn serve(config: Config) -> anyhow::Result<()> {
     with!(downloaded);
     with!(cut);
     with!(removed);
+    with!(accepted);
+    with!(withdrawn);
     let ended = Agent
         .v1()
         .name("local-assistant")
@@ -816,6 +952,20 @@ pub async fn serve(config: Config) -> anyhow::Result<()> {
         .on_receive_request(
             async move |request: RemoveModel, responder: Responder<ModelsResponse>, _link| {
                 responder.respond_with_result(removed.remove(&request.id))
+            },
+            agent_client_protocol::on_receive_request!(),
+        )
+        .on_receive_request(
+            async move |request: AcceptOnline, responder, link: Connection| {
+                let server = accepted.clone();
+                answer(&link, responder, move |_| server.accept_online(&request))
+            },
+            agent_client_protocol::on_receive_request!(),
+        )
+        .on_receive_request(
+            async move |request: RefuseOnline, responder, link: Connection| {
+                let server = withdrawn.clone();
+                answer(&link, responder, move |_| server.refuse_online(&request))
             },
             agent_client_protocol::on_receive_request!(),
         )

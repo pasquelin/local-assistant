@@ -27,6 +27,7 @@ struct Texts {
     help: &'static str,
     help_several: &'static str,
     forgotten: &'static str,
+    online: &'static str,
 }
 
 /// The card, as every application that shows only text gives it.
@@ -61,6 +62,7 @@ const fn texts(language: Language) -> Texts {
             help: "Arrows: move · Enter: choose · Escape: close",
             help_several: "Arrows: move · Space: tick · Enter: send · Escape: close",
             forgotten: "The start of the conversation is forgotten: the memory was full.",
+            online: "Online model:",
         },
         Language::Fr => Texts {
             accept: "Accepter ? o = oui, c = corriger, autre = non : ",
@@ -74,6 +76,7 @@ const fn texts(language: Language) -> Texts {
             help: "Flèches : se déplacer · Entrée : choisir · Échap : fermer",
             help_several: "Flèches : se déplacer · Espace : cocher · Entrée : envoyer · Échap : fermer",
             forgotten: "Le début de la conversation est oublié : la mémoire était pleine.",
+            online: "Modèle en ligne :",
         },
     }
 }
@@ -242,6 +245,10 @@ impl Host for Terminal<'_> {
     fn event(&mut self, event: Event) {
         match event {
             Event::Text(text) => say(&text),
+            Event::Online(own) => {
+                let text = texts(self.language).online;
+                say(&dim(&format!("{text} {} — {}", own.model, own.address)));
+            }
             Event::Started(step) => {
                 let action = step.action.as_deref().unwrap_or(&step.tool);
                 say(&dim(&format!("\n· {action} {}", step.values)));

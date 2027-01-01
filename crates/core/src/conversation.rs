@@ -8,7 +8,10 @@ use crate::{
     application::Application,
     approval::{Approval, ApprovalReply},
     language::Language,
-    roles::{Call, End, Limits, Meaning, Message, ModelError, Rank, Reply, Stop, Talk, Transcript},
+    roles::{
+        Call, End, Limits, Meaning, Message, ModelError, OnlineUse, Rank, Reply, Stop, Talk,
+        Transcript,
+    },
     search::Search,
     settings::Settings,
     shown::{Shown, shown},
@@ -54,6 +57,8 @@ pub struct Step {
     content = "value"
 )]
 pub enum Event {
+    /// The conversation leaves the computer for this request.
+    Online(OnlineUse),
     /// Piece of the text for the person.
     Text(String),
     Started(Step),
@@ -226,12 +231,17 @@ impl Assistant {
         host: &mut dyn Host,
         stop: &Stop,
     ) -> Result<String, AssistantError> {
+        let online = self.talk.online();
+        let turn_tokens = online.as_ref().map(|online| online.turn_tokens);
+        if let Some(online) = online {
+            host.event(Event::Online(online));
+        }
         self.tools.begin(request);
         let message = self.message_of(request, host)?;
         self.request = self.transcript.messages.len();
         self.transcript.messages.push(Message::Person(message));
         let mut watch = Watch::default();
-        let mut tokens = self.settings.conversation.turn_tokens;
+        let mut tokens = turn_tokens.unwrap_or(self.settings.conversation.turn_tokens);
         let mut was_silent = false;
         loop {
             let reply = self.reply(tokens, host, stop)?;

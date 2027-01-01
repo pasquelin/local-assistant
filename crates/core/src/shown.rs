@@ -4,6 +4,7 @@ use serde_json::Value;
 use crate::{
     approval::{Approval, ApprovalLine, ApprovalReply},
     conversation::{Event, Host, Question},
+    roles::OnlineUse,
     values::{Values, plain},
 };
 
@@ -124,6 +125,11 @@ impl Host for Shown<'_> {
                 answer: shown(&answer),
             },
             Event::Forgotten(number) => Event::Forgotten(number),
+            Event::Online(online) => Event::Online(OnlineUse {
+                address: shown(&online.address),
+                model: shown(&online.model),
+                ..online
+            }),
         });
     }
 

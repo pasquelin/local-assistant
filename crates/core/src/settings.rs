@@ -22,6 +22,46 @@ pub struct Settings {
     pub conversation: Conversation,
     pub search: SearchSettings,
     pub approval: ApprovalSettings,
+    pub online: Online,
+}
+
+/// Format of an online service.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Service {
+    #[default]
+    Claude,
+    /// OpenAI, and the many services that use its format.
+    OpenAi,
+}
+
+/// A conversation model outside the computer. Used only if `models.conversation` is [`ONLINE`],
+/// if the application allows it, and if the person agreed.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
+pub struct Online {
+    /// Only the application can give this permission.
+    pub allowed: bool,
+    pub service: Service,
+    /// Absent: the address of Anthropic or of OpenAI.
+    pub address: Option<String>,
+    pub model: String,
+    pub turn_tokens: usize,
+}
+
+/// Name of the online model, in the place of a local one.
+pub const ONLINE: &str = "online";
+
+impl Default for Online {
+    fn default() -> Self {
+        Self {
+            allowed: false,
+            service: Service::Claude,
+            address: None,
+            model: "claude-opus-5-6".into(),
+            turn_tokens: 16_000,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -125,7 +165,8 @@ impl Default for ApprovalSettings {
     }
 }
 
-const GROUPS: [&str; 4] = ["models", "conversation", "search", "approval"];
+const GROUPS: [&str; 5] = ["models", "conversation", "search", "approval", "online"];
+const PERMISSION: &str = "online.allowed";
 
 /// Where a setting comes from, from weakest to strongest.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -176,6 +217,13 @@ pub fn layered(layers: Vec<(Origin, Value)>) -> Result<Layered, SettingsError> {
     let mut layers = layers;
     layers.sort_by_key(|(origin, _)| *origin);
     let mut locked: Vec<String> = Vec::new();
+    if layers
+        .iter()
+        .any(|(origin, _)| *origin == Origin::Application)
+    {
+        // The person cannot give a permission in the place of the application.
+        locked.push(PERMISSION.into());
+    }
     let (mut merged, mut origins, mut ignored) = (Map::new(), BTreeMap::new(), Vec::new());
     for (origin, layer) in layers {
         let Value::Object(mut layer) = layer else {
@@ -218,6 +266,7 @@ pub fn layered(layers: Vec<(Origin, Value)>) -> Result<Layered, SettingsError> {
         ("conversation.maxCalls", max_calls),
         ("conversation.toolAnswerLength", tool_answer_length),
         ("search.shown", settings.search.shown),
+        ("online.turnTokens", settings.online.turn_tokens),
     ] {
         if value == 0 {
             return Err(SettingsError::Zero(name));

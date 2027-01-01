@@ -7,6 +7,7 @@ mod desk;
 mod engine;
 mod mcp;
 mod menu;
+mod online;
 mod terminal;
 
 use std::{path::PathBuf, time::Duration};
@@ -68,6 +69,11 @@ enum Action {
         #[command(subcommand)]
         action: Option<McpAction>,
     },
+    /// Shows the applications that use an online model
+    Online {
+        #[command(subcommand)]
+        action: Option<OnlineAction>,
+    },
     /// Shows the settings, and where those that changed come from
     Settings,
     /// Measures quality and speed with the example library
@@ -88,6 +94,12 @@ enum ModelAction {
     Download { models: Vec<String> },
     /// Deletes a model from this computer
     Remove { model: String },
+}
+
+#[derive(Subcommand)]
+enum OnlineAction {
+    /// An application no longer uses an online model. Erases a key that no longer serves
+    Refuse { application: String },
 }
 
 #[derive(Subcommand)]
@@ -122,7 +134,8 @@ fn main() -> anyhow::Result<()> {
 
 async fn run() -> anyhow::Result<()> {
     let command = Command::parse();
-    let config = config::Config::read(&command.common)?;
+    let config =
+        config::Config::read(&command.common, matches!(command.action, Some(Action::Acp)))?;
     match command.action {
         Some(Action::Acp) => acp::serve(config).await,
         // The engine waits for the person and for the model: it keeps its own thread.
@@ -135,6 +148,7 @@ async fn run() -> anyhow::Result<()> {
                     application,
                 }) => terminal::search(&config, &request, application.as_deref()),
                 Some(Action::Mcp { action }) => terminal::mcp(&config, action),
+                Some(Action::Online { action }) => terminal::online(&config, action),
                 Some(Action::Settings) => terminal::settings(&config),
                 Some(Action::Bench { sets, details }) => bench::run(&config, &sets, details),
                 Some(Action::Acp) => Ok(()),
