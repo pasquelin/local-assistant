@@ -18,12 +18,10 @@ impl Trial {
     fn run(&self, arguments: &[&str]) -> (bool, String) {
         let output = Command::new(env!("CARGO_BIN_EXE_local-assistant"))
             .args(arguments)
-            .env("HOME", self.home.path())
+            .env("LOCAL_ASSISTANT_FOLDER", self.home.path())
             .env("LANG", "fr_FR.UTF-8")
             .env_remove("LC_ALL")
             .env_remove("LC_MESSAGES")
-            .env_remove("XDG_CONFIG_HOME")
-            .env_remove("XDG_DATA_HOME")
             .output()
             .unwrap();
         let text = [output.stdout, output.stderr].concat();

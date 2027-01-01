@@ -15,6 +15,8 @@ Du plus faible au plus fort :
 
 `local-assistant settings` montre la place du fichier, chaque valeur et son origine.
 
+La variable `LOCAL_ASSISTANT_FOLDER` range tous les fichiers du programme dans un seul dossier : réglages, conversations, journal, et modèles si `models.folder` est absent. Un essai ne touche alors rien d'autre.
+
 ```json
 {
   "language": "fr",

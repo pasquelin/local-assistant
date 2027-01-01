@@ -25,9 +25,7 @@ impl Program {
         }
         let mut child = command
             .arg("acp")
-            .env("HOME", home)
-            .env_remove("XDG_CONFIG_HOME")
-            .env_remove("XDG_DATA_HOME")
+            .env("LOCAL_ASSISTANT_FOLDER", home)
             // Nothing for a service of this computer can go there: the trials would fail.
             .env("HTTP_PROXY", "http://127.0.0.1:9")
             .env("ALL_PROXY", "http://127.0.0.1:9")

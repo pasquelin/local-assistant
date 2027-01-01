@@ -61,9 +61,7 @@ impl Other {
     fn start(home: &Path) -> Self {
         let mut child = Command::new(env!("CARGO_BIN_EXE_local-assistant"))
             .args(["mcp", "connect", "Library"])
-            .env("HOME", home)
-            .env_remove("XDG_CONFIG_HOME")
-            .env_remove("XDG_DATA_HOME")
+            .env("LOCAL_ASSISTANT_FOLDER", home)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()

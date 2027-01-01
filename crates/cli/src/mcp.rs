@@ -87,6 +87,9 @@ impl Server {
     async fn connect(&self) -> anyhow::Result<RunningService<RoleClient, ()>> {
         Ok(match self {
             Self::Command { command, args, env } => {
+                // `npx` is `npx.cmd` there, and the system finds only programs in `.exe`.
+                #[cfg(windows)]
+                let command = &which::which(command)?;
                 let mut own = tokio::process::Command::new(command);
                 own.args(args).envs(env);
                 let (transport, _) = TokioChildProcess::builder(own)
@@ -309,7 +312,7 @@ mod tests {
     fn reads_the_usual_list_and_its_secrets() {
         let file = json!({ "mcpServers": {
             "books": { "command": "node", "args": ["server.js"] },
-            "calendar": { "type": "http", "url": "https://example.test/mcp", "headers": { "A": "Bearer ${HOME}" } }
+            "calendar": { "type": "http", "url": "https://example.test/mcp", "headers": { "A": "Bearer ${PATH}" } }
         } });
         let servers = servers_in(&Some(file)).unwrap();
         assert!(
@@ -320,9 +323,9 @@ mod tests {
         };
         assert_eq!(
             headers["A"],
-            format!("Bearer {}", std::env::var("HOME").unwrap())
+            format!("Bearer {}", std::env::var("PATH").unwrap())
         );
-        assert!(expanded("${LOCAL_ASSISTANT_ABSENT}").is_err() && expanded("${HOME").is_err());
+        assert!(expanded("${LOCAL_ASSISTANT_ABSENT}").is_err() && expanded("${PATH").is_err());
     }
 
     #[test]

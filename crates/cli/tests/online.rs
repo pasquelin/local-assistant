@@ -119,16 +119,11 @@ fn nothing_leaves_before_the_person_agrees() {
 fn the_person_cannot_allow_it_in_the_place_of_the_application() {
     let home = tempfile::tempdir().unwrap();
     let (address, count) = service();
-    // The same settings, written by the person, in each folder that a system can use.
-    for folder in [
-        "Library/Application Support/local-assistant",
-        ".config/local-assistant",
-    ] {
-        let folder = home.path().join(folder);
-        std::fs::create_dir_all(&folder).unwrap();
-        let text = settings(&address, true).to_string();
-        std::fs::write(folder.join("settings.json"), text).unwrap();
-    }
+    // The same settings, written by the person.
+    let folder = home.path().join("config");
+    std::fs::create_dir_all(&folder).unwrap();
+    let text = settings(&address, true).to_string();
+    std::fs::write(folder.join("settings.json"), text).unwrap();
     for own in [None, Some(settings(&address, false))] {
         let mut program = Program::start(home.path(), own.as_ref());
         let refused = program.open();
@@ -155,8 +150,7 @@ fn the_agreement_is_read_again_before_each_message() {
     // The person withdraws it from a terminal, beside the application.
     let done = Command::new(env!("CARGO_BIN_EXE_local-assistant"))
         .args(["online", "refuse", "Library"])
-        .env("HOME", home.path())
-        .env_remove("XDG_CONFIG_HOME")
+        .env("LOCAL_ASSISTANT_FOLDER", home.path())
         .status()
         .unwrap();
     assert!(done.success());
@@ -344,9 +338,7 @@ fn a_conversation_deleted_from_a_terminal_does_not_come_back() {
     let id = talk(&mut program, &address, "Good morning");
     let done = Command::new(env!("CARGO_BIN_EXE_local-assistant"))
         .args(["conversations", "delete", &id])
-        .env("HOME", home.path())
-        .env_remove("XDG_CONFIG_HOME")
-        .env_remove("XDG_DATA_HOME")
+        .env("LOCAL_ASSISTANT_FOLDER", home.path())
         .status()
         .unwrap();
     assert!(done.success());

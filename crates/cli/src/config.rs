@@ -56,12 +56,39 @@ fn option(text: &str) -> anyhow::Result<Value> {
     })
 }
 
+struct Folders {
+    config: PathBuf,
+    data: PathBuf,
+    cache: PathBuf,
+}
+
+impl Folders {
+    /// The places of the system, or only one folder: each trial has its own.
+    fn find() -> anyhow::Result<Self> {
+        if let Some(own) = std::env::var_os("LOCAL_ASSISTANT_FOLDER").filter(|own| !own.is_empty())
+        {
+            let own = PathBuf::from(own);
+            return Ok(Self {
+                config: own.join("config"),
+                data: own.join("data"),
+                cache: own.join("cache"),
+            });
+        }
+        let own =
+            ProjectDirs::from("", "", "local-assistant").context("the home folder is unknown")?;
+        Ok(Self {
+            config: own.config_dir().into(),
+            data: own.data_local_dir().into(),
+            cache: own.cache_dir().into(),
+        })
+    }
+}
+
 impl Config {
     /// `is_served`: an application speaks to the program, even if it gives no settings.
     pub fn read(common: &Common, is_served: bool) -> anyhow::Result<Self> {
-        let folders =
-            ProjectDirs::from("", "", "local-assistant").context("the home folder is unknown")?;
-        let settings_file = folders.config_dir().join("settings.json");
+        let folders = Folders::find()?;
+        let settings_file = folders.config.join("settings.json");
         let mut layers = Vec::new();
         if let Some(own) = &common.settings {
             let own = if own.trim_start().starts_with('{') {
@@ -90,17 +117,17 @@ impl Config {
         });
         let folder = match &layered.settings.models.folder {
             Some(folder) => PathBuf::from(folder),
-            None => folders.data_local_dir().join("models"),
+            None => folders.data.join("models"),
         };
         Ok(Self {
             catalog: Catalog::open(&folder)?,
             store: Store::new(folder),
-            servers_file: folders.config_dir().join("mcp.json"),
-            agreements_file: folders.config_dir().join("online.json"),
-            conversations: folders.data_local_dir().join("conversations"),
-            cache: folders.cache_dir().to_path_buf(),
-            doors: folders.data_local_dir().join("open"),
-            log: Log::new(folders.data_local_dir(), layered.settings.log),
+            servers_file: folders.config.join("mcp.json"),
+            agreements_file: folders.config.join("online.json"),
+            conversations: folders.data.join("conversations"),
+            cache: folders.cache,
+            doors: folders.data.join("open"),
+            log: Log::new(&folders.data, layered.settings.log),
             settings_file,
             layered,
         })
