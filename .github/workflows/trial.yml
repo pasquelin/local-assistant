@@ -26,4 +26,4 @@ jobs:
     with:
       version: trial
       # The program of macOS is tried on the computer of a developer: its machines are rare here.
-      systems: '["ubuntu-24.04", "windows-latest"]'
+      systems: '["ubuntu-24.04", "ubuntu-24.04-arm", "windows-latest"]'

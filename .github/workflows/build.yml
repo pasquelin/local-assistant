@@ -9,7 +9,7 @@ on:
         type: string
       # The oldest Linux of the program is the one of its machine.
       systems:
-        default: '["macos-latest", "ubuntu-24.04", "windows-latest"]'
+        default: '["macos-latest", "ubuntu-24.04", "ubuntu-24.04-arm", "windows-latest"]'
         type: string
 
 permissions:
@@ -42,6 +42,12 @@ jobs:
           node-version: 24
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y glslc libvulkan-dev spirv-headers
+      # The default compiler does not know the newest ARM processors, which llama.cpp also prepares.
+      - if: runner.os == 'Linux' && runner.arch == 'ARM64'
+        run: |
+          sudo apt-get install -y g++-14
+          echo "CC=gcc-14" >> "$GITHUB_ENV"
+          echo "CXX=g++-14" >> "$GITHUB_ENV"
       - if: runner.os == 'Windows'
         run: |
           curl -sSfLo "$RUNNER_TEMP/vulkan.exe" "https://sdk.lunarg.com/sdk/download/$VULKAN/windows/vulkansdk-windows-X64-$VULKAN.exe"
@@ -58,7 +64,7 @@ jobs:
           CARGO_TARGET_DIR: ${{ runner.os == 'Windows' && 'C:/t' || 'target' }}
       - uses: actions/upload-artifact@v7
         with:
-          name: program-${{ runner.os }}
+          name: program-${{ runner.os }}-${{ runner.arch }}
           path: out
           if-no-files-found: error
 
@@ -93,7 +99,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-latest]
+        os: [ubuntu-24.04, ubuntu-24.04-arm, windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     defaults:
@@ -102,7 +108,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
-          name: program-${{ runner.os }}
+          name: program-${{ runner.os }}-${{ runner.arch }}
       - run: |
           if [ "$RUNNER_OS" = Windows ]; then 7z x -bso0 ./*.zip; else tar -xzf ./*.tar.gz; fi
           ./local-assistant --version

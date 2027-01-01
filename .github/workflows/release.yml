@@ -47,7 +47,7 @@ jobs:
       - run: |
           cd out
           # Nothing else, and nothing less.
-          test "$(ls | wc -l)" = 4
+          test "$(ls | wc -l)" = 5
           sha256sum * > SHA256SUMS
           cat SHA256SUMS
       - run: gh release create "$TAG" out/* --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes --title "$TAG"

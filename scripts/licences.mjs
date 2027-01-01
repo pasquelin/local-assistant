@@ -7,6 +7,7 @@ import path from 'node:path'
 const SYSTEMS = {
   'macos-arm64': { target: 'aarch64-apple-darwin', card: 'ggml-metal' },
   'linux-x64': { target: 'x86_64-unknown-linux-gnu', card: 'ggml-vulkan' },
+  'linux-arm64': { target: 'aarch64-unknown-linux-gnu', card: 'ggml-vulkan' },
   'windows-x64': { target: 'x86_64-pc-windows-msvc', card: 'ggml-vulkan' },
 }
 const system = SYSTEMS[process.argv[2]]

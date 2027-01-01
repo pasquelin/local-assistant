@@ -12,7 +12,7 @@ Chaque [version](https://github.com/pasquelin/local-assistant/releases) donne le
 |---|---|---|
 | macOS, puce Apple | 13.3 | Metal |
 | Windows, x64 | 11 | Vulkan |
-| Linux, x64 | Les bibliothèques d'Ubuntu 24.04 (glibc 2.39) | Vulkan |
+| Linux, x64 ou ARM | Les bibliothèques d'Ubuntu 24.04 (glibc 2.39) | Vulkan |
 
 - Sur Windows et Linux, garde ensemble les fichiers de l'archive. Le programme prend la bibliothèque faite pour le processeur, et la carte graphique si son pilote connaît Vulkan. Sans elle, ou si sa mémoire est trop petite, il calcule avec le processeur, plus lentement.
 - Le programme n'a pas de signature : une application qui le livre le signe avec son propre certificat. Windows et macOS peuvent montrer un avertissement pour un programme téléchargé seul.
