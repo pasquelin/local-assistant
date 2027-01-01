@@ -151,10 +151,13 @@ fn open(file: &Path, context: impl Fn() -> LlamaContextParams) -> Result<LlamaMo
         return model;
     }
     // The memory of a card can be too small for the model or its context: the processor then computes.
-    match model {
-        Ok(model) if model.new_context(backend()?, context()).is_ok() => Ok(model),
-        _ => load(0),
+    let backend = backend()?;
+    let fits = |model: &LlamaModel| model.new_context(backend, context()).is_ok();
+    if model.as_ref().is_ok_and(fits) {
+        return model;
     }
+    drop(model);
+    load(0)
 }
 
 /// The marks of this model that have one of these attributes.
