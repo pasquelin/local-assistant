@@ -148,6 +148,20 @@ pub struct Model {
     pub bytes: u64,
     pub is_present: bool,
     pub is_chosen: bool,
+    /// Service that receives the conversation. Absent: the model is on the computer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub online: Option<String>,
+}
+
+/// What the person must know before they agree to use an online model.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OnlineWarning {
+    pub address: String,
+    pub model: String,
+    pub text: String,
+    /// A key is already in the protected storage of the system.
+    pub has_key: bool,
 }
 
 /// The bytes already present of a download.
@@ -185,6 +199,11 @@ pub enum Event {
     /// The memory was full: this number of old messages is forgotten. Tell the person.
     Forgotten {
         count: u64,
+    },
+    /// The conversation leaves the computer for this request. Always show it.
+    Online {
+        address: String,
+        model: String,
     },
 }
 

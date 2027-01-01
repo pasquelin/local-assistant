@@ -21,6 +21,7 @@ from .types import (
     Event,
     Field,
     Forgotten,
+    Online,
     Json,
     Line,
     McpServer,
@@ -148,7 +149,8 @@ class LocalAssistant:
         await self.close()
 
     async def open(self) -> list[str]:
-        """Opens the models, and starts an empty conversation. Raises `MissingModels` if one is absent.
+        """Opens the models, and starts an empty conversation. Raises `MissingModels` if one is absent,
+        and `OnlineNotAccepted` if the person must agree first.
 
         Gives the MCP servers that do not answer: the others work.
         """
@@ -225,6 +227,17 @@ class LocalAssistant:
     async def remove_model(self, id: str) -> list[Model]:
         return await self._models("remove", {"id": id})
 
+    async def accept_online(self, address: str, key: str | None = None) -> None:
+        """The person agreed to send the conversation to this address, the one of `OnlineNotAccepted`.
+
+        The key goes to the protected storage of the system. Without a key, the present one stays.
+        """
+        await self._online("accept", {"address": address, "key": key})
+
+    async def refuse_online(self) -> None:
+        """Nothing leaves the computer any more. Open again if the conversation used the online model."""
+        await self._online("refuse", {})
+
     async def close(self) -> None:
         """Stops the program: the conversation is erased and the memory is free."""
         # In its own task: `close` can be called from a card, and it closes this card.
@@ -258,6 +271,10 @@ class LocalAssistant:
             except (OSError, ValueError):
                 pass  # Nobody can read it, but the program must be able to write.
 
+    async def _online(self, command: str, params: dict[str, Json]) -> None:
+        params = {"application": self._application["name"], **params}
+        await self._link.request(f"_local-assistant/online/{command}", params)
+
     async def _models(self, command: str, params: dict[str, Json]) -> list[Model]:
         answer = await self._link.request(f"_local-assistant/models/{command}", params)
         return [model_of(own) for own in answer["models"]]
@@ -284,6 +301,8 @@ class LocalAssistant:
                 self._told(self._on_event, event)
         elif method == "_local-assistant/forgotten":
             self._told(self._on_event, Forgotten(params["count"]))
+        elif method == "_local-assistant/online":
+            self._told(self._on_event, Online(params["address"], params["model"]))
         elif method == "_local-assistant/models/progress":
             progress = Progress(params["id"], params["present"], params["bytes"])
             self._told(self._on_progress, progress)

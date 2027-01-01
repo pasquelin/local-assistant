@@ -107,16 +107,24 @@ internal sealed class Link
 
     private static AssistantException ErrorOf(JsonObject error)
     {
-        if (error["data"] is JsonObject data && data["missingModels"] is JsonArray models)
+        if (error["data"] is JsonObject data)
         {
             try
             {
-                return new MissingModelsException(Wire.Read<List<Model>>(models));
+                if (data["missingModels"] is { } models)
+                {
+                    return new MissingModelsException(Wire.Read<List<Model>>(models));
+                }
+
+                if (data["onlineModel"] is { } online)
+                {
+                    return new OnlineNotAcceptedException(Wire.Read<OnlineWarning>(online));
+                }
             }
             catch (JsonException unknown)
             {
                 // A newer program: the request must still end.
-                return new AssistantException($"missing models: {models.ToJsonString()}", unknown);
+                return new AssistantException(data.ToJsonString(), unknown);
             }
         }
 

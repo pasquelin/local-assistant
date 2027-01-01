@@ -22,6 +22,7 @@ from local_assistant import (
     LocalAssistant,
     McpServer,
     MissingModels,
+    OnlineNotAccepted,
     Progress,
     Question,
     Values,
@@ -49,7 +50,10 @@ def camel(own: Any) -> Any:
     named = {}
     for name in own.__dataclass_fields__:
         first, *others = name.split("_")
-        named[first + "".join(word.title() for word in others)] = camel(getattr(own, name))
+        value = getattr(own, name)
+        # Absent from the messages of the program.
+        if name != "online" or value is not None:
+            named[first + "".join(word.title() for word in others)] = camel(value)
     return named
 
 
@@ -92,17 +96,21 @@ class Player:
             "downloadModel": "download_model",
             "stopDownload": "stop_download",
             "removeModel": "remove_model",
+            "acceptOnline": "accept_online",
+            "refuseOnline": "refuse_online",
         }
         function = getattr(self.assistant, names.get(step["call"], step["call"]))
         try:
-            given = function(*([step["with"]] if "with" in step else []))
+            given = function(*[step[name] for name in ("with", "key") if name in step])
             if asyncio.iscoroutine(given):
                 given = await given
-            self.same(None, step.get("fails", step.get("missing")))
+            self.same(None, step.get("fails", step.get("missing", step.get("online"))))
             given = "tooLong" if given == "too_long" else camel(given)
             self.same(given, step.get("gives"))
         except MissingModels as error:
             self.same([model.id for model in error.models], step.get("missing"))
+        except OnlineNotAccepted as error:
+            self.same(camel(error.warning), step.get("online"))
         except AssistantError as error:
             self.assertion(step.get("fails", "?") in str(error), repr(error))
 

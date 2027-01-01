@@ -57,6 +57,17 @@ export type Model = {
   bytes: number
   isPresent: boolean
   isChosen: boolean
+  /** Service that receives the conversation. Absent: the model is on the computer. */
+  online?: string
+}
+
+/** What the person must know before they agree to use an online model. */
+export type OnlineWarning = {
+  address: string
+  model: string
+  text: string
+  /** A key is already in the protected storage of the system. */
+  hasKey: boolean
 }
 
 export type Progress = { id: string; present: number; bytes: number }
@@ -67,6 +78,8 @@ export type AssistantEvent =
   | { type: 'ended'; id: string; isDone: boolean }
   /** The memory was full: this number of old messages is forgotten. Tell the person. */
   | { type: 'forgotten'; count: number }
+  /** The conversation leaves the computer for this request. Always show it. */
+  | { type: 'online'; address: string; model: string }
 
 export type McpServer =
   | { name: string; command: string; args?: string[]; env?: { [name: string]: string } }

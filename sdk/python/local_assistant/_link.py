@@ -7,7 +7,7 @@ import itertools
 import json
 from collections.abc import Callable
 
-from .types import AssistantError, Json, MissingModels, Model
+from .types import AssistantError, Json, MissingModels, Model, OnlineNotAccepted, OnlineWarning
 
 CLOSED = "the assistant is closed, or its program stopped"
 
@@ -27,6 +27,7 @@ def model_of(own: Json) -> Model:
         bytes=own["bytes"],
         is_present=own["isPresent"],
         is_chosen=own["isChosen"],
+        online=own.get("online"),
     )
 
 
@@ -34,6 +35,9 @@ def _error_of(error: Json) -> AssistantError:
     data = error.get("data")
     if isinstance(data, dict) and "missingModels" in data:
         return MissingModels([model_of(own) for own in data["missingModels"]])
+    if isinstance(data, dict) and "onlineModel" in data:
+        own = data["onlineModel"]
+        return OnlineNotAccepted(OnlineWarning(own["address"], own["model"], own["text"], own["hasKey"]))
     return AssistantError(data if isinstance(data, str) else str(error.get("message")))
 
 

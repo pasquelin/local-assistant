@@ -18,7 +18,7 @@
 
 ---
 
-> **Status: first version, on macOS with Apple silicon.** The engine, the terminal and the SDKs for TypeScript, Rust, Python, C#, Java and Kotlin work, each with an example. [Take the program or build it](docs/en/terminal.md#install). Online models, Windows and Linux come later.
+> **Status: first version, on macOS with Apple silicon.** The engine, the terminal and the SDKs for TypeScript, Rust, Python, C#, Java and Kotlin work, each with an example. [Take the program or build it](docs/en/terminal.md#install). An online model is possible. Windows and Linux come later.
 
 ## What it does
 

@@ -15,7 +15,18 @@ import {
   ndJsonStream,
 } from '@agentclientprotocol/sdk'
 
-import type { Approval, AssistantEvent, Json, McpServer, Model, Options, Progress, Question, Values } from './types.ts'
+import type {
+  Approval,
+  AssistantEvent,
+  Json,
+  McpServer,
+  Model,
+  OnlineWarning,
+  Options,
+  Progress,
+  Question,
+  Values,
+} from './types.ts'
 
 export type * from './types.ts'
 
@@ -38,6 +49,16 @@ export class MissingModels extends Error {
   }
 }
 
+/** The person did not agree to use the online model: show `warning.text`, then call `acceptOnline`. */
+export class OnlineNotAccepted extends Error {
+  readonly warning: OnlineWarning
+  constructor(warning: OnlineWarning) {
+    super(`the online model is not accepted: ${warning.address}`)
+    this.name = 'OnlineNotAccepted'
+    this.warning = warning
+  }
+}
+
 const isObject = (value: unknown): value is { [name: string]: unknown } =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
@@ -46,9 +67,11 @@ const parsed = <T>(params: unknown): T => params as T
 /** The kit says only "Invalid params": the reason of the program is in the data. */
 const explained = <T>(answer: Promise<T>): Promise<T> =>
   answer.catch((error: unknown) => {
-    throw error instanceof RequestError && typeof error.data === 'string'
-      ? new Error(error.data, { cause: error })
-      : error
+    if (!(error instanceof RequestError)) throw error
+    const { data } = error
+    if (typeof data === 'string') throw new Error(data, { cause: error })
+    if (isObject(data) && isObject(data.onlineModel)) throw new OnlineNotAccepted(data.onlineModel as OnlineWarning)
+    throw error
   })
 
 const serverOf = (server: McpServer): ServerMessage => {
@@ -102,6 +125,9 @@ export class LocalAssistant {
       .onNotification('_local-assistant/forgotten', parsed<{ count: number }>, ({ params }) =>
         assistant.#told(() => options.onEvent?.({ type: 'forgotten', count: params.count })),
       )
+      .onNotification('_local-assistant/online', parsed<{ address: string; model: string }>, ({ params }) =>
+        assistant.#told(() => options.onEvent?.({ type: 'online', address: params.address, model: params.model })),
+      )
       .connect(ndJsonStream(Writable.toWeb(child.stdin), Readable.toWeb(child.stdout)))
     assistant = new LocalAssistant(options, child, link)
     // A program that stopped cannot receive the answer of a card.
@@ -123,7 +149,8 @@ export class LocalAssistant {
   }
 
   /**
-   * Opens the models, and starts an empty conversation. Throws `MissingModels` if one is absent.
+   * Opens the models, and starts an empty conversation. Throws `MissingModels` if one is absent,
+   * and `OnlineNotAccepted` if the person must agree first.
    * Gives the MCP servers that do not answer: the others work.
    */
   async open(): Promise<string[]> {
@@ -204,6 +231,19 @@ export class LocalAssistant {
     return this.#models('remove', { id })
   }
 
+  /**
+   * The person agreed to send the conversation to this address, the one of `OnlineNotAccepted`.
+   * The key goes to the protected storage of the system. Without a key, the present one stays.
+   */
+  async acceptOnline(address: string, key?: string): Promise<void> {
+    await this.#online('accept', { address, key })
+  }
+
+  /** Nothing leaves the computer any more. Open again if the conversation used the online model. */
+  async refuseOnline(): Promise<void> {
+    await this.#online('refuse', {})
+  }
+
   /** Stops the program: the conversation is erased and the memory is free. */
   async close(): Promise<void> {
     this.#turn.abort()
@@ -214,6 +254,11 @@ export class LocalAssistant {
     const kill = setTimeout(() => this.#child.kill('SIGKILL'), CLOSE_TIME)
     await ended
     clearTimeout(kill)
+  }
+
+  async #online(command: string, params: { address?: string; key?: string }): Promise<void> {
+    const application = this.#options.application.name
+    await explained(this.#link.agent.request(`_local-assistant/online/${command}`, { application, ...params }))
   }
 
   async #models(command: string, params: { id?: string }): Promise<Model[]> {

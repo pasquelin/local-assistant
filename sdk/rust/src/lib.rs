@@ -43,6 +43,9 @@ pub enum Error {
     /// The models chosen in the settings are not on this computer: ask the person, then download.
     #[error("missing models: {}", .0.iter().map(|model| model.id.as_str()).collect::<Vec<_>>().join(", "))]
     MissingModels(Vec<Model>),
+    /// The person did not agree to use the online model: show them the text, then call `accept_online`.
+    #[error("the online model is not accepted: {}", .0.address)]
+    OnlineNotAccepted(OnlineWarning),
     #[error("call open() first")]
     NotOpened,
     #[error("a request is already in progress")]
@@ -59,6 +62,9 @@ impl Error {
         let data = &error["data"];
         if let Ok(models) = Vec::deserialize(&data["missingModels"]) {
             return Self::MissingModels(models);
+        }
+        if let Ok(warning) = OnlineWarning::deserialize(&data["onlineModel"]) {
+            return Self::OnlineNotAccepted(warning);
         }
         let reason = data.as_str().or_else(|| error["message"].as_str());
         Self::Program(reason.unwrap_or("unknown error").to_owned())
@@ -192,7 +198,8 @@ impl<H: Host> LocalAssistant<H> {
         Ok(assistant)
     }
 
-    /// Opens the models, and starts an empty conversation. Fails with `MissingModels` if one is absent.
+    /// Opens the models, and starts an empty conversation. Fails with `MissingModels` if one is absent,
+    /// and with `OnlineNotAccepted` if the person must agree first.
     /// Gives the MCP servers that do not answer: the others work.
     pub async fn open(&self) -> Result<Vec<String>, Error> {
         let servers: Vec<_> = self.options.mcp_servers.iter().map(server_of).collect();
@@ -284,6 +291,18 @@ impl<H: Host> LocalAssistant<H> {
         self.command("remove", json!({ "id": id })).await
     }
 
+    /// The person agreed to send the conversation to this address, the one of `OnlineNotAccepted`.
+    /// The key goes to the protected storage of the system. Without a key, the present one stays.
+    pub async fn accept_online(&self, address: &str, key: Option<&str>) -> Result<(), Error> {
+        let params = json!({ "address": address, "key": key });
+        self.online("accept", params).await
+    }
+
+    /// Nothing leaves the computer any more. Open again if the conversation used the online model.
+    pub async fn refuse_online(&self) -> Result<(), Error> {
+        self.online("refuse", json!({})).await
+    }
+
     /// Stops the program: the conversation is erased and the memory is free.
     pub async fn close(&self) {
         // First the link: a card closed by the end sends nothing.
@@ -299,6 +318,13 @@ impl<H: Host> LocalAssistant<H> {
             }
         });
         let _ = ending.await;
+    }
+
+    async fn online(&self, command: &str, mut params: Value) -> Result<(), Error> {
+        params["application"] = self.options.application.name.as_str().into();
+        let method = format!("_local-assistant/online/{command}");
+        self.shared.link.request::<Value>(&method, params).await?;
+        Ok(())
     }
 
     async fn command(&self, command: &str, params: Value) -> Result<Vec<Model>, Error> {
@@ -501,6 +527,13 @@ fn tell<H: Host>(host: &H, method: &str, mut params: Value) {
         "_local-assistant/forgotten" => {
             let count = params["count"].as_u64().unwrap_or_default();
             host.event(Event::Forgotten { count });
+        }
+        "_local-assistant/online" => {
+            let text = |name: &str| params[name].as_str().unwrap_or_default().to_owned();
+            host.event(Event::Online {
+                address: text("address"),
+                model: text("model"),
+            });
         }
         "_local-assistant/models/progress" => {
             if let Ok(progress) = Progress::deserialize(params) {

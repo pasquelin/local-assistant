@@ -179,6 +179,20 @@ public final class LocalAssistant implements AutoCloseable {
         return models("remove", object("id", id));
     }
 
+    /**
+     * The person agreed to send the conversation to this address, the one of the warning.
+     *
+     * @param key goes to the protected storage of the system; null keeps the present one
+     */
+    public void acceptOnline(String address, String key) {
+        online("accept", object("address", address, "key", key));
+    }
+
+    /** Nothing leaves the computer any more. Open again if the conversation used the online model. */
+    public void refuseOnline() {
+        online("refuse", object());
+    }
+
     /** Stops the program: the conversation is erased and the memory is free. */
     @Override
     public void close() {
@@ -240,6 +254,11 @@ public final class LocalAssistant implements AutoCloseable {
 
     private JsonElement request(String method, JsonObject params) {
         return wait(link.request(method, params));
+    }
+
+    private void online(String command, JsonObject params) {
+        params.add("application", at(GSON.toJsonTree(options.application()), "name"));
+        request("_local-assistant/online/" + command, params);
     }
 
     private List<Model> models(String command, JsonObject params) {
@@ -369,6 +388,8 @@ public final class LocalAssistant implements AutoCloseable {
                 }
             }
             case "_local-assistant/forgotten" -> host.onEvent(new Event.Forgotten(at(params, "count").getAsInt()));
+            case "_local-assistant/online" -> host.onEvent(
+                    new Event.Online(at(params, "address").getAsString(), at(params, "model").getAsString()));
             case "_local-assistant/models/progress" -> host.onProgress(GSON.fromJson(params, Progress.class));
             default -> {}
         }

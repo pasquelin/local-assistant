@@ -1,0 +1,38 @@
+{
+  "about": "The person reads what leaves the computer, agrees, then no longer agrees",
+  "application": {"name": "Little Library", "actions": [{"id": "list_loans", "title": "List the loans", "operation": "read"}, {"id": "extend_loan", "title": "Extend a loan", "operation": "write"}]},
+  "calls": [
+    {"call": "open", "online": {"address": "https://models.example/v1", "model": "big", "text": "Your requests leave this computer.", "hasKey": false}},
+    {"call": "acceptOnline", "with": "https://other.example", "fails": "another service"},
+    {"call": "acceptOnline", "with": "https://models.example/v1", "key": "secret"},
+    {"call": "open", "gives": []},
+    {"call": "models", "gives": [{"id": "online", "role": "conversation", "name": "big", "publisher": "https://models.example/v1", "license": "", "bytes": 0, "isPresent": true, "isChosen": true, "online": "https://models.example/v1"}]},
+    {"call": "ask", "with": "Hello", "gives": "done"},
+    {"call": "refuseOnline"},
+    {"call": "useModel", "with": "online", "online": {"address": "https://models.example/v1", "model": "big", "text": "Your requests leave this computer.", "hasKey": false}}
+  ],
+  "events": [
+    {"type": "online", "address": "https://models.example/v1", "model": "big"}
+  ],
+  "exchange": [
+    {"get": [{"jsonrpc": "2.0", "id": "$start", "method": "initialize", "params": {"protocolVersion": 1, "clientCapabilities": {"elicitation": {"form": {}}}}}]},
+    {"send": {"jsonrpc": "2.0", "id": "$start", "result": {"protocolVersion": 1, "agentCapabilities": {"loadSession": false, "mcpCapabilities": {"http": true, "sse": false}}, "authMethods": [], "agentInfo": {"name": "local-assistant", "version": "0.1.0"}}}},
+    {"get": [{"jsonrpc": "2.0", "id": "$a", "method": "session/new", "params": {}}]},
+    {"send": {"jsonrpc": "2.0", "id": "$a", "error": {"code": -32602, "message": "Invalid params", "data": {"onlineModel": {"address": "https://models.example/v1", "model": "big", "text": "Your requests leave this computer.", "hasKey": false}}}}},
+    {"get": [{"jsonrpc": "2.0", "id": "$b", "method": "_local-assistant/online/accept", "params": {"application": "Little Library", "address": "https://other.example", "key": null}}]},
+    {"send": {"jsonrpc": "2.0", "id": "$b", "error": {"code": -32602, "message": "Invalid params", "data": "the person agreed to another service"}}},
+    {"get": [{"jsonrpc": "2.0", "id": "$c", "method": "_local-assistant/online/accept", "params": {"application": "Little Library", "address": "https://models.example/v1", "key": "secret"}}]},
+    {"send": {"jsonrpc": "2.0", "id": "$c", "result": {}}},
+    {"get": [{"jsonrpc": "2.0", "id": "$d", "method": "session/new", "params": {}}]},
+    {"send": {"jsonrpc": "2.0", "id": "$d", "result": {"sessionId": "session-1", "configOptions": [], "_meta": {"local-assistant/problems": []}}}},
+    {"get": [{"jsonrpc": "2.0", "id": "$e", "method": "_local-assistant/models/list", "params": {}}]},
+    {"send": {"jsonrpc": "2.0", "id": "$e", "result": {"models": [{"id": "online", "role": "conversation", "name": "big", "publisher": "https://models.example/v1", "license": "", "bytes": 0, "isPresent": true, "isChosen": true, "online": "https://models.example/v1"}]}}},
+    {"get": [{"jsonrpc": "2.0", "id": "$f", "method": "session/prompt", "params": {"sessionId": "session-1", "prompt": [{"type": "text", "text": "Hello"}]}}]},
+    {"send": {"jsonrpc": "2.0", "method": "_local-assistant/online", "params": {"sessionId": "session-1", "address": "https://models.example/v1", "model": "big"}}},
+    {"send": {"jsonrpc": "2.0", "id": "$f", "result": {"stopReason": "end_turn"}}},
+    {"get": [{"jsonrpc": "2.0", "id": "$g", "method": "_local-assistant/online/refuse", "params": {"application": "Little Library"}}]},
+    {"send": {"jsonrpc": "2.0", "id": "$g", "result": {}}},
+    {"get": [{"jsonrpc": "2.0", "id": "$h", "method": "session/set_config_option", "params": {"sessionId": "session-1", "value": "online"}}]},
+    {"send": {"jsonrpc": "2.0", "id": "$h", "error": {"code": -32602, "message": "Invalid params", "data": {"onlineModel": {"address": "https://models.example/v1", "model": "big", "text": "Your requests leave this computer.", "hasKey": false}}}}}
+  ]
+}

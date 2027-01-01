@@ -237,12 +237,21 @@ fn agreed(config: &Config, application: &str) -> anyhow::Result<bool> {
     if !menu::is_possible() {
         bail!("only a person at the terminal can accept an online model");
     }
-    let (question, secret) = match config.language() {
-        Language::En => ("Accept?", "Key of the service (empty: none):"),
-        Language::Fr => ("Accepter ?", "Clé du service (vide : aucune) :"),
+    let (question, choices, help, secret) = match config.language() {
+        Language::En => (
+            "Accept?",
+            ["No", "Yes"],
+            "Arrows: move · Enter: choose · Escape: no",
+            "Key of the service (empty: none):",
+        ),
+        Language::Fr => (
+            "Accepter ?",
+            ["Non", "Oui"],
+            "Flèches : se déplacer · Entrée : choisir · Échap : non",
+            "Clé du service (vide : aucune) :",
+        ),
     };
-    let is_accepted = inquire::Confirm::new(question).with_default(false);
-    if !is_accepted.prompt_skippable()?.unwrap_or_default() {
+    if menu::one(question, &choices.map(String::from), help, &Stop::default()) != Some(1) {
         return Ok(false);
     }
     let key = if warning.has_key {

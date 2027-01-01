@@ -193,6 +193,14 @@ public sealed class AssistantClient : IAsyncDisposable
 
     public Task<IReadOnlyList<Model>> RemoveModelAsync(string id) => ModelsAsync("remove", new() { ["id"] = id });
 
+    /// <summary>The person agreed to send the conversation to this address, the one of the warning.</summary>
+    /// <remarks>The key goes to the protected storage of the system. Without a key, the present one stays.</remarks>
+    public Task AcceptOnlineAsync(string address, string? key = null) =>
+        OnlineAsync("accept", new() { ["address"] = address, ["key"] = key });
+
+    /// <summary>Nothing leaves the computer any more. Open again if the conversation used the online model.</summary>
+    public Task RefuseOnlineAsync() => OnlineAsync("refuse", []);
+
     /// <summary>Stops the program: the conversation is erased and the memory is free.</summary>
     public Task CloseAsync()
     {
@@ -254,6 +262,12 @@ public sealed class AssistantClient : IAsyncDisposable
 
     private static bool IsSimple(JsonNode? value) => value?.GetValueKind()
         is JsonValueKind.String or JsonValueKind.Number or JsonValueKind.True or JsonValueKind.False;
+
+    private Task<JsonNode?> OnlineAsync(string command, JsonObject parameters)
+    {
+        parameters["application"] = _options.Application.Name;
+        return _link.RequestAsync($"_local-assistant/online/{command}", parameters);
+    }
 
     private async Task<IReadOnlyList<Model>> ModelsAsync(string command, JsonObject parameters)
     {
@@ -440,6 +454,11 @@ public sealed class AssistantClient : IAsyncDisposable
             case "_local-assistant/forgotten":
                 var count = parameters?["count"]?.GetValue<int>() ?? 0;
                 Guard(() => _host.OnEvent(new AssistantEvent.Forgotten(count)));
+                break;
+            case "_local-assistant/online":
+                var address = parameters?["address"]?.ToString() ?? "";
+                var model = parameters?["model"]?.ToString() ?? "";
+                Guard(() => _host.OnEvent(new AssistantEvent.Online(address, model)));
                 break;
             case "_local-assistant/models/progress":
                 Guard(() => _host.OnProgress(Wire.Read<DownloadProgress>(parameters)));

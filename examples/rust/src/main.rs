@@ -86,6 +86,7 @@ impl Host for Desk {
             Event::Ended { is_done, .. } if !is_done => println!("  not done"),
             Event::Ended { .. } => {}
             Event::Forgotten { count } => println!("({count} old messages are forgotten)"),
+            Event::Online { address, model } => println!("(online model: {model}, {address})"),
         }
         let _ = stdout().flush();
     }

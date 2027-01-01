@@ -28,6 +28,8 @@ assistant.onEvent(event => {
     steps.set(event.id, say(`… ${event.title}`, 'step'))
   } else if (event.type === 'forgotten') {
     say('The start of the conversation is forgotten: the memory was full.', 'step')
+  } else if (event.type === 'online') {
+    say(`Online model: ${event.model}, ${event.address}`, 'step')
   } else {
     const line = steps.get(event.id)
     if (line) line.textContent = line.textContent.replace('…', event.isDone ? '✓' : '✗')

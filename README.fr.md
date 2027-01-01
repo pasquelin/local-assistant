@@ -18,7 +18,7 @@
 
 ---
 
-> **État : première version, sur macOS avec une puce Apple.** Le moteur, le terminal et les SDK pour TypeScript, Rust, Python, C#, Java et Kotlin fonctionnent, chacun avec un exemple. [Prends le programme ou construis-le](docs/fr/terminal.md#installer). Les modèles en ligne, Windows et Linux viennent plus tard.
+> **État : première version, sur macOS avec une puce Apple.** Le moteur, le terminal et les SDK pour TypeScript, Rust, Python, C#, Java et Kotlin fonctionnent, chacun avec un exemple. [Prends le programme ou construis-le](docs/fr/terminal.md#installer). Un modèle en ligne est possible. Windows et Linux viennent plus tard.
 
 ## Ce qu'il fait
 

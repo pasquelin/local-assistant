@@ -210,27 +210,43 @@ class Conformity implements Host {
                     case STOPPED -> "stopped";
                     case TOO_LONG -> "tooLong";
                 };
-                case "models" -> assistant.models();
-                case "downloadModel" -> assistant.downloadModel(value);
-                case "removeModel" -> assistant.removeModel(value);
+                case "models" -> written(assistant.models());
+                case "downloadModel" -> written(assistant.downloadModel(value));
+                case "removeModel" -> written(assistant.removeModel(value));
                 default -> {
                     switch (name) {
                         case "stop" -> assistant.stop();
                         case "close" -> assistant.close();
                         case "useModel" -> assistant.useModel(value);
                         case "stopDownload" -> assistant.stopDownload(value);
+                        case "acceptOnline" ->
+                            assistant.acceptOnline(value, step.has("key") ? step.get("key").getAsString() : null);
+                        case "refuseOnline" -> assistant.refuseOnline();
                         default -> problems.add("unknown call " + name);
                     }
                     yield null;
                 }
             };
-            check(!step.has("fails") && !step.has("missing"), name + ": must fail");
+            check(!step.has("fails") && !step.has("missing") && !step.has("online"), name + ": must fail");
             same(Link.GSON.toJsonTree(given), step.get("gives"));
         } catch (MissingModelsException error) {
             same(Link.GSON.toJsonTree(error.models().stream().map(Model::id).toList()), step.get("missing"));
+        } catch (OnlineNotAcceptedException error) {
+            same(Link.GSON.toJsonTree(error.warning()), step.get("online"));
         } catch (AssistantException error) {
             check(step.has("fails") && error.getMessage().contains(step.get("fails").getAsString()), name + ": " + error);
         }
+    }
+
+    /** A model of the computer has no service: the program then writes no field. */
+    private static JsonElement written(List<Model> models) {
+        var all = Link.GSON.toJsonTree(models);
+        for (var model : all.getAsJsonArray()) {
+            if (model.getAsJsonObject().get("online").isJsonNull()) {
+                model.getAsJsonObject().remove("online");
+            }
+        }
+        return all;
     }
 
     private JsonElement reply(JsonObject step, StopSignal stop) throws InterruptedException {

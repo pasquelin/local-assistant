@@ -14,12 +14,13 @@ import {
   LocalAssistant,
   type McpServer,
   MissingModels,
+  OnlineNotAccepted,
   type Progress,
   type Question,
   type Values,
 } from '../src/index.ts'
 
-type Call = { call: string; with?: string; gives?: Json; fails?: string; missing?: string[] }
+type Call = { call: string; with?: string; gives?: Json; fails?: string; missing?: string[]; online?: Json; key?: string }
 type Reply<T> = { during?: Call[]; gives?: T | null; fails?: string; waits?: boolean; isWrong?: boolean }
 type Case = {
   about: string
@@ -63,7 +64,7 @@ const start = (own: Case, file: string, problems: unknown[]) => {
     return first as T
   }
   let assistant: LocalAssistant
-  const call = async ({ call: name, with: value = '', gives, fails, missing }: Call): Promise<void> => {
+  const call = async ({ call: name, with: value = '', gives, fails, missing, online, key }: Call): Promise<void> => {
     const calls: { [name: string]: () => Promise<unknown> } = {
       open: () => assistant.open(),
       ask: () => assistant.ask(value),
@@ -74,13 +75,16 @@ const start = (own: Case, file: string, problems: unknown[]) => {
       downloadModel: () => assistant.downloadModel(value),
       stopDownload: () => assistant.stopDownload(value),
       removeModel: () => assistant.removeModel(value),
+      acceptOnline: () => assistant.acceptOnline(value, key),
+      refuseOnline: () => assistant.refuseOnline(),
     }
     try {
       const given = await calls[name]?.()
-      same(fails ?? missing, undefined)
+      same(fails ?? missing ?? online, undefined)
       same(given ?? null, gives ?? null)
     } catch (error) {
       if (missing && error instanceof MissingModels) same(error.models.map(model => model.id), missing)
+      else if (online && error instanceof OnlineNotAccepted) same(error.warning, online)
       else if (fails === undefined || !String(error).includes(fails)) problems.push(error)
     }
   }

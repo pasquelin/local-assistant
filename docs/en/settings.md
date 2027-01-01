@@ -30,7 +30,7 @@ The person then cannot change it, and sees that the application locked it.
 
 | Setting | Default | Effect |
 |---|---|---|
-| `models.conversation` | `qwen3.5-4b` | Model that understands and answers |
+| `models.conversation` | `qwen3.5-4b` | Model that understands and answers; `online` takes the [online model](#online-model) |
 | `models.meaning` | `embeddinggemma-2` | Model that compares meaning; `null` removes it |
 | `models.ranking` | `null` | Second reading of the first actions, for example with `qwen3-reranker-0.6b` |
 | `models.folder` | Data folder of the person | Where the files are |
@@ -102,6 +102,24 @@ The conversation stays in memory. It is erased when the program closes.
 
 A dangerous action always asks. No setting removes this approval.
 
+## Online model
+
+The conversation can use a service on the network. The search stays on the computer. Read [what leaves](security.md#online-model).
+
+| Setting | Default | Effect |
+|---|---|---|
+| `online.allowed` | `false` | Permission. With an application, only the application gives it |
+| `online.service` | `claude` | `claude`, or `openai` for OpenAI and the services that use its format |
+| `online.address` | that of the service | Beginning of the address, for example `https://models.example/v1`. `http` only for this computer |
+| `online.model` | `claude-opus-5-6` | Name of the model at this service |
+| `online.turnTokens` | 16,000 | Text written by the model for one request, reasoning included |
+
+To use it, set `models.conversation` to `online`, or write `/model online`. The person reads a warning, accepts, then gives the key. The key is not a setting: the protected storage of the system keeps it.
+
+```bash
+local-assistant --set online.allowed=true --set models.conversation=online
+```
+
 ## Planned
 
-These settings do not exist yet: online models (`online.*`), kept conversations, log.
+These settings do not exist yet: kept conversations, log.

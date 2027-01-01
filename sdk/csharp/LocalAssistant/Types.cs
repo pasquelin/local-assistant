@@ -97,6 +97,7 @@ public enum ModelRole
     Ranking,
 }
 
+/// <remarks>Online is the service that receives the conversation. Null: the model is on the computer.</remarks>
 public sealed record Model(
     string Id,
     ModelRole Role,
@@ -105,7 +106,12 @@ public sealed record Model(
     string License,
     long Bytes,
     bool IsPresent,
-    bool IsChosen);
+    bool IsChosen,
+    string? Online = null);
+
+/// <summary>What the person must know before they agree to use an online model.</summary>
+/// <remarks>HasKey: a key is already in the protected storage of the system.</remarks>
+public sealed record OnlineWarning(string Address, string Model, string Text, bool HasKey);
 
 /// <summary>The bytes already present of a download.</summary>
 public sealed record DownloadProgress(string Id, long Present, long Bytes);
@@ -125,6 +131,9 @@ public abstract record AssistantEvent
 
     /// <summary>The memory was full: this number of old messages is forgotten. Tell the person.</summary>
     public sealed record Forgotten(int Count) : AssistantEvent;
+
+    /// <summary>The conversation leaves the computer for this request. Always show it.</summary>
+    public sealed record Online(string Address, string Model) : AssistantEvent;
 }
 
 /// <summary>How a request ended.</summary>
@@ -205,6 +214,13 @@ public sealed class MissingModelsException(IReadOnlyList<Model> models)
     : AssistantException($"missing models: {string.Join(", ", models.Select(model => model.Id))}")
 {
     public IReadOnlyList<Model> Models { get; } = models;
+}
+
+/// <summary>The person did not agree to use the online model: show them the text, then call AcceptOnlineAsync.</summary>
+public sealed class OnlineNotAcceptedException(OnlineWarning warning)
+    : AssistantException($"the online model is not accepted: {warning.Address}")
+{
+    public OnlineWarning Warning { get; } = warning;
 }
 
 /// <summary>The JSON of the protocol.</summary>

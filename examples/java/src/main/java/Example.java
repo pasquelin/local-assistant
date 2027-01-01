@@ -130,6 +130,8 @@ final class Example implements Host {
             System.out.println("  not done");
         } else if (event instanceof Event.Forgotten own) {
             System.out.println("(" + own.count() + " old messages are forgotten)");
+        } else if (event instanceof Event.Online own) {
+            System.out.println("(online model: " + own.model() + ", " + own.address() + ")");
         }
     }
 

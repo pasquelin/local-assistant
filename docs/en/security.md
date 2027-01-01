@@ -27,8 +27,11 @@ The assistant has no rights of its own. It acts with the session of the person. 
 
 ## Online model
 
-- It is off by default. The application must allow it, then the person turns it on.
-- The warning names the service and says what leaves: the request, the data read and the answers.
+- It is off by default. The application must allow it, then the person accepts it after a warning.
+- The warning names the service and says what leaves: the request, the data read and the answers. The actions found for the request leave too; the full catalogue never does.
+- The agreement is for one application and one address. Another address asks again. The file `online.json`, near the settings, keeps the agreements.
+- To withdraw it: `local-assistant online refuse APPLICATION`. A key that no longer serves is erased.
+- The address starts with `https`, except on this computer. A service that sends to another address is refused: it would receive the key.
 - The interface always shows that an online model is in use.
 - The assistant never goes from local to online by itself, even after a failure.
 - The key stays in the protected storage of the system. It never goes to a page or to the log.

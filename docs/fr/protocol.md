@@ -176,6 +176,27 @@ Les méthodes attendent le programme : ne les appelle pas depuis le fil d'une fe
 - Un champ absent de la réponse d'une carte garde sa valeur. Un champ sans valeur est refusé.
 - Une erreur de l'affichage est donnée à l'application, et n'arrête pas la demande.
 
+## Modèle en ligne
+
+L'application le permet avec le réglage `online.allowed`, et le choisit avec `models.conversation: "online"`. `open` échoue alors avec `OnlineNotAccepted`, comme pour un modèle absent :
+
+```ts
+try {
+  await assistant.open()
+} catch (error) {
+  if (!(error instanceof OnlineNotAccepted)) throw error
+  const { text, address, hasKey } = error.warning
+  // Montre le texte entier. Demande la clé seulement si hasKey est faux.
+  const key = await askPerson(text, hasKey)
+  await assistant.acceptOnline(address, key)
+  await assistant.open()
+}
+```
+
+Lis la clé dans une fenêtre du système ou dans le programme principal, jamais dans une page web. Ne la garde pas : le moteur la met dans le stockage protégé. À chaque demande, l'événement `online` nomme le service : montre-le toujours. `refuseOnline` retire l'accord.
+
+Les noms suivent le langage : `accept_online` en Rust et en Python, `AcceptOnlineAsync` en C#, `acceptOnline` en Java et en Kotlin.
+
 ## Sans SDK
 
 | Message | Sens | Contenu |
@@ -190,8 +211,12 @@ Les méthodes attendent le programme : ne les appelle pas depuis le fil d'une fe
 | `_local-assistant/models/list` | Vers le moteur | Réponse : `models`, avec `isPresent` et `isChosen` |
 | `_local-assistant/models/download`, `/remove`, `/stop` | Vers le moteur | `id` |
 | `_local-assistant/models/progress` | Vers l'application | `id`, `present`, `bytes` |
+| `_local-assistant/online/accept` | Vers le moteur | `application`, `address`, `key` : la personne accepte le modèle en ligne |
+| `_local-assistant/online/refuse` | Vers le moteur | `application` : la personne n'accepte plus |
+| `_local-assistant/online` | Vers l'application | `address`, `model` : la conversation quitte l'ordinateur pour cette demande |
 
 - Si un modèle est absent, `session/new` rend une erreur dont `data.missingModels` les liste. Rien n'est téléchargé sans demande.
+- Si la personne n'a pas accepté le modèle en ligne, `session/new` et `session/set_config_option` donnent une erreur dont `data.onlineModel` a `address`, `model`, `text` et `hasKey`. Montre `text`, puis envoie l'accord avec la même adresse.
 - `_meta["local-assistant/problems"]` de la réponse nomme les serveurs MCP qui ne répondent pas. Les autres fonctionnent.
 - Une seule session est ouverte à la fois. Une nouvelle ferme l'ancienne.
 - Une seconde demande pendant la première est refusée.

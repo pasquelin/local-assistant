@@ -176,6 +176,27 @@ The methods wait for the program: do not call them from the thread of a window. 
 - A field absent from the answer of a card keeps its value. A field without a value is refused.
 - An error in the display is given to the application, and does not stop the request.
 
+## Online model
+
+The application allows it with the setting `online.allowed`, and chooses it with `models.conversation: "online"`. `open` then fails with `OnlineNotAccepted`, as it does for a missing model:
+
+```ts
+try {
+  await assistant.open()
+} catch (error) {
+  if (!(error instanceof OnlineNotAccepted)) throw error
+  const { text, address, hasKey } = error.warning
+  // Show the whole text. Ask for the key only if hasKey is false.
+  const key = await askPerson(text, hasKey)
+  await assistant.acceptOnline(address, key)
+  await assistant.open()
+}
+```
+
+Read the key in a window of the system or in the main program, never in a web page. Do not keep it: the engine puts it in the protected storage. At each request, the event `online` names the service: always show it. `refuseOnline` withdraws the agreement.
+
+The names follow the language: `accept_online` in Rust and Python, `AcceptOnlineAsync` in C#, `acceptOnline` in Java and Kotlin.
+
 ## Without an SDK
 
 | Message | Direction | Content |
@@ -190,8 +211,12 @@ The methods wait for the program: do not call them from the thread of a window. 
 | `_local-assistant/models/list` | To the engine | Answer: `models`, with `isPresent` and `isChosen` |
 | `_local-assistant/models/download`, `/remove`, `/stop` | To the engine | `id` |
 | `_local-assistant/models/progress` | To the application | `id`, `present`, `bytes` |
+| `_local-assistant/online/accept` | To the engine | `application`, `address`, `key`: the person agreed to use the online model |
+| `_local-assistant/online/refuse` | To the engine | `application`: the person no longer agrees |
+| `_local-assistant/online` | To the application | `address`, `model`: the conversation leaves the computer for this request |
 
 - If a model is absent, `session/new` gives an error whose `data.missingModels` lists them. Nothing is downloaded without a request.
+- If the person did not accept the online model, `session/new` and `session/set_config_option` give an error whose `data.onlineModel` has `address`, `model`, `text` and `hasKey`. Show `text`, then send the agreement with the same address.
 - `_meta["local-assistant/problems"]` of the answer names the MCP servers that do not answer. The others work.
 - One session is open at a time. A new one closes the former one.
 - A second request during the first one is refused.
