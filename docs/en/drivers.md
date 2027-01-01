@@ -41,7 +41,7 @@ A page cannot start a program. Three ways exist:
 | Service on a server | Nothing to install | Data leaves the computer; server cost |
 | WebAssembly or WebGPU in the page | Local, nothing to install | Small models, large first download, depends on the browser |
 
-The service on the computer must require a token and refuse unknown pages. Without this, any visited site could command the assistant. See [security](security.md#local-service).
+The first way exists: see [the protocol](protocol.md#with-a-web-page). The service requires a token and refuses unknown pages. Without this, any visited site could command the assistant. See [security](security.md#local-service).
 
 WebAssembly is a different way to run the models, not a different assistant. To keep it possible, the conversation, the search and the approvals must not depend on the computer (files, programs, network). Only the model part changes.
 

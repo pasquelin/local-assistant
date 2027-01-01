@@ -13,7 +13,7 @@
 
 - **Choice bench**: a request and its correct actions. It measures whether the assistant takes the right one.
 - **Conversation bench**: a complete scenario on the example application. It measures the result, the questions and the approvals.
-- **Example application**: `npm test` in `examples/electron` uses the real window. It corrects a card, stops a request, then starts another one.
+- **Example application**: `npm test` in `examples/electron` uses the real window. It corrects a card, stops a request, then starts another one. `npm run test:page` does the same in a web page, with the service of the computer.
 
 Each SDK plays all the exchanges of [`sdk/conformity`](../../sdk/conformity), without a model. It also has its own tests, and a small application in `examples/`. All use the same fictional library.
 

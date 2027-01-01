@@ -13,7 +13,7 @@
 
 - **Banc de choix** : une demande et ses actions justes. Il mesure si l'assistant prend la bonne.
 - **Banc de conversation** : un scénario complet sur l'application d'exemple. Il mesure le résultat, les questions et les accords.
-- **Application d'exemple** : `npm test` dans `examples/electron` emploie la vraie fenêtre. Il corrige une carte, arrête une demande, puis en lance une autre.
+- **Application d'exemple** : `npm test` dans `examples/electron` emploie la vraie fenêtre. Il corrige une carte, arrête une demande, puis en lance une autre. `npm run test:page` fait de même dans une page web, avec le service de l'ordinateur.
 
 Chaque SDK joue tous les échanges de [`sdk/conformity`](../../sdk/conformity), sans modèle. Il a aussi ses propres tests, et une petite application dans `examples/`. Toutes emploient la même bibliothèque fictive.
 

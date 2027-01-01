@@ -59,12 +59,22 @@ Un programme lancé dans la session de la personne peut lire ce fichier, comme s
 
 ## Service local
 
-Ces règles valent quand une page web parle à un service sur l'ordinateur :
+Avec `local-assistant page ADRESSE`, une page web parle à un service de l'ordinateur :
 
 - il écoute seulement l'ordinateur lui-même, jamais le réseau ;
-- il exige un jeton, nouveau à chaque démarrage, sur chaque adresse ;
-- il accepte seulement les pages que l'application nomme, et contrôle le nom d'hôte demandé ;
-- il est éteint par défaut.
+- il exige un jeton, nouveau à chaque démarrage, dans chaque connexion ;
+- il accepte seulement la page que la personne nomme, et contrôle le nom d'hôte demandé ;
+- cette page doit employer `https`, ou être sur cet ordinateur ;
+- il est éteint par défaut, et s'arrête avec sa fenêtre.
+
+Une page n'est pas un programme installé. Elle a moins de droits :
+
+- elle ne donne aucun réglage ni serveur MCP, car elle pourrait lancer des programmes ou joindre le réseau local ;
+- ses conversations et ses accords sont liés à son adresse, quel que soit le nom qu'elle donne ;
+- elle ne peut pas accepter un modèle en ligne : la personne le fait dans la fenêtre du service ;
+- un autre assistant ne reçoit pas ses actions, même avec `mcp.serve`.
+
+Le lien contient le jeton après `#` : le navigateur n'envoie pas cette partie au site. Mais les scripts de la page peuvent la lire. Sers seulement une page de confiance.
 
 ## Fichiers des modèles
 

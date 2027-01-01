@@ -1,7 +1,7 @@
 {
   "name": "local-assistant",
   "version": "0.1.0",
-  "description": "Starts local-assistant from Node.js or Electron: requests, approvals, models",
+  "description": "Uses local-assistant from Node.js, Electron or a web page: requests, approvals, models",
   "license": "MIT",
   "type": "module",
   "private": true,
@@ -11,7 +11,10 @@
     "directory": "sdk/typescript"
   },
   "engines": { "node": ">=22.18" },
-  "exports": { ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" } },
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" },
+    "./page": { "types": "./dist/page.d.ts", "default": "./dist/page.js" }
+  },
   "files": ["dist"],
   "scripts": {
     "build": "tsc",

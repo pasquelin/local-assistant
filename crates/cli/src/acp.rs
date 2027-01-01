@@ -349,12 +349,21 @@ impl Service {
         Err(refused(json!({ "onlineModel": warning })))
     }
 
+    /// Who has the conversations and the agreements. A page can give any name: its address counts.
+    fn owner(&self, application: &str) -> String {
+        let page = self.config.page.as_deref();
+        page.unwrap_or(application).to_string()
+    }
+
     fn accept_online(&self, request: &AcceptOnline) -> Result<OnlineResponse, Error> {
         let AcceptOnline {
             application,
             address,
             key,
         } = request;
+        if self.config.page.is_some() {
+            return Err(refused("the person accepts in the window of the service"));
+        }
         online::accept(&self.config, application, address, key.as_deref())
             .map_err(|error| refused(format!("{error:#}")))?;
         Ok(OnlineResponse {})
@@ -362,13 +371,14 @@ impl Service {
 
     /// The conversation in progress stops too, if it uses the service.
     fn refuse_online(&self, request: &RefuseOnline) -> Result<OnlineResponse, Error> {
+        let application = self.owner(&request.application);
         let uses = |session: &mut Arc<Session>| {
-            session.application == request.application && *lock(&session.model) == ONLINE
+            session.application == application && *lock(&session.model) == ONLINE
         };
         if let Some(session) = lock(&self.session).take_if(uses) {
             session.stop();
         }
-        online::refuse(&self.config, &request.application)
+        online::refuse(&self.config, &application)
             .map_err(|error| failure(format!("{error:#}")))?;
         Ok(OnlineResponse {})
     }
@@ -396,7 +406,7 @@ impl Service {
         let name = meta
             .and_then(|meta| meta.get(NAME))
             .and_then(Value::as_str)
-            .map_or_else(|| lock(&self.application).clone(), String::from);
+            .map_or_else(|| lock(&self.application).clone(), |name| self.owner(name));
         let all = kept::list(&self.config).map_err(failure)?;
         let all = all.into_iter().filter_map(|own| {
             let about = own.about.filter(|about| about.application == name)?;
@@ -420,7 +430,13 @@ impl Service {
             let _assistant = lock(&session.assistant);
             lock(&session.place).leave();
         }
-        match kept::delete(&self.config, &request.session_id.to_string()) {
+        let id = request.session_id.to_string();
+        if session.is_none()
+            && let Some(page) = &self.config.page
+        {
+            Place::open(&self.config, &id, page).map_err(|error| refused(format!("{error:#}")))?;
+        }
+        match kept::delete(&self.config, &id) {
             Err(error) => Err(failure(format!("{error:#}"))),
             // An open conversation can have no file yet.
             Ok(false) if session.is_none() => Err(refused(format!(
@@ -466,6 +482,10 @@ impl Service {
             .as_ref()
             .and_then(|meta| meta.get(APPLICATION))
             .cloned();
+        if self.config.page.is_some() && !request.mcp_servers.is_empty() {
+            // It would start programs of this computer, or reach its network.
+            return Err(refused("a web page cannot give MCP servers"));
+        }
         let servers = request
             .mcp_servers
             .into_iter()
@@ -480,8 +500,8 @@ impl Service {
             }
             None => engine::unnamed(),
         };
-        lock(&self.application).clone_from(&application.name);
-        let name = application.name.clone();
+        let name = self.owner(&application.name);
+        lock(&self.application).clone_from(&name);
         let read = || match former {
             Some(id) => Place::open(&self.config, id, &name)
                 .map(|(place, conversation)| (place, Some(conversation)))

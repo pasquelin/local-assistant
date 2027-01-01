@@ -59,12 +59,22 @@ A program that runs in the session of the person can read this file, as it can r
 
 ## Local service
 
-These rules apply when a web page talks to a service on the computer:
+With `local-assistant page ADDRESS`, a web page talks to a service of the computer:
 
 - it listens only on the computer itself, never on the network;
-- it requires a token, new at each start, on every address;
-- it accepts only the pages that the application names, and checks the requested host name;
-- it is off by default.
+- it requires a token, new at each start, in every connection;
+- it accepts only the page that the person names, and checks the requested host name;
+- this page must use `https`, or be on this computer;
+- it is off by default, and stops with its window.
+
+A page is not an installed program. It has fewer rights:
+
+- it gives no setting and no MCP server, because it could start programs or reach the local network;
+- its conversations and its agreements are linked to its address, whatever the name that it gives;
+- it cannot accept an online model: the person does it in the window of the service;
+- another assistant does not receive its actions, even with `mcp.serve`.
+
+The link contains the token after `#`: the browser does not send this part to the site. But the scripts of the page can read it. Serve only a page that you trust.
 
 ## Model files
 

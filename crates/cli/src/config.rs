@@ -31,6 +31,8 @@ pub struct Config {
     pub log: Log,
     /// Applications open now, that other assistants can use.
     pub doors: PathBuf,
+    /// Address of the web page that gives the actions.
+    pub page: Option<String>,
 }
 
 /// Content of a JSON file, or `None` if it does not exist.
@@ -130,7 +132,15 @@ impl Config {
             log: Log::new(&folders.data, layered.settings.log),
             settings_file,
             layered,
+            page: None,
         })
+    }
+
+    /// The page of this address gives the actions. Another assistant could take them for those of
+    /// an installed application: it does not receive them.
+    pub fn serve_page(&mut self, origin: String) {
+        self.layered.settings.mcp.serve = false;
+        self.page = Some(origin);
     }
 
     pub fn language(&self) -> Language {

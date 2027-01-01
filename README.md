@@ -39,7 +39,7 @@ It works like a coding agent in a terminal, with two differences. It acts on **y
 | Terminal | A command, to try and measure without an application | Works |
 | Electron | A separate process, linked to the window | Works |
 | Rust, Tauri | A program shipped with the application, or the engine as a library | Rust works, Tauri to be tried |
-| Web page | A service on the computer; WebAssembly to be tried | Under study |
+| Web page | A service on the computer; WebAssembly to be tried | Works on the same computer |
 | Other languages | Small SDKs on one shared protocol | TypeScript, Rust, Python, C#, Java and Kotlin work |
 
 ## What your application brings
