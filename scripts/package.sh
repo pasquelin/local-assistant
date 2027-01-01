@@ -28,7 +28,10 @@ Linux)
   ;;
 MINGW* | MSYS*)
   system=windows-x64
-  cargo build --release --locked -p local-assistant --features backends
+  # MSBuild starts the install step of the shader tool before its configure step is finished.
+  ninja --version
+  CMAKE_GENERATOR=Ninja \
+    cargo build --release --locked -p local-assistant --features backends
   cp "$target/release/local-assistant.exe" program/
   built=$(find "$target/release/build" -type d -path '*llama-cpp-sys-2*/backends' -print -quit)
   cp -r "$built" program/backends
