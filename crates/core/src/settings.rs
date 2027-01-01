@@ -23,6 +23,16 @@ pub struct Settings {
     pub search: SearchSettings,
     pub approval: ApprovalSettings,
     pub online: Online,
+    pub log: LogSettings,
+}
+
+/// A file that tells what occurred on this computer. It never leaves it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
+pub struct LogSettings {
+    pub enabled: bool,
+    /// Adds the requests, the values and the answers.
+    pub exchanges: bool,
 }
 
 /// Format of an online service.

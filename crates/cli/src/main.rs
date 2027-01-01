@@ -6,6 +6,7 @@ mod config;
 mod desk;
 mod engine;
 mod kept;
+mod log;
 mod mcp;
 mod menu;
 mod online;
@@ -14,6 +15,7 @@ mod terminal;
 use std::{path::PathBuf, time::Duration};
 
 use clap::{Args, Parser, Subcommand};
+use serde_json::{Value, json};
 
 #[derive(Parser)]
 #[command(version, about)]
@@ -154,6 +156,14 @@ async fn run() -> anyhow::Result<()> {
     let command = Command::parse();
     let config =
         config::Config::read(&command.common, matches!(command.action, Some(Action::Acp)))?;
+    if matches!(command.action, None | Some(Action::Acp)) {
+        if let Some(warning) = config.log.warning() {
+            eprintln!("{warning}");
+        }
+        let version = env!("CARGO_PKG_VERSION");
+        let details = json!({ "version": version, "system": std::env::consts::OS });
+        config.log.write("start", details, || Value::Null);
+    }
     match command.action {
         Some(Action::Acp) => acp::serve(config).await,
         // The engine waits for the person and for the model: it keeps its own thread.

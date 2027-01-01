@@ -8,7 +8,7 @@ use std::{
 use anyhow::Context;
 use local_assistant_core::{Action, Danger, Language, Operation, values::Values};
 use rmcp::{
-    RoleClient, ServiceExt,
+    RoleClient, ServiceError, ServiceExt,
     model::{CallToolRequestParams, ContentBlock, ResourceContents, Tool},
     service::RunningService,
     transport::{
@@ -17,8 +17,10 @@ use rmcp::{
     },
 };
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 use tokio::{runtime::Handle, time::timeout};
+
+use crate::log::Log;
 
 const CONNECT_TIME: Duration = Duration::from_secs(20);
 const CALL_TIME: Duration = Duration::from_secs(60);
@@ -111,6 +113,7 @@ pub struct Servers {
     handle: Handle,
     running: HashMap<String, RunningService<RoleClient, ()>>,
     tools: HashMap<String, (String, String)>,
+    log: Log,
 }
 
 pub struct Connected {
@@ -121,12 +124,13 @@ pub struct Connected {
 }
 
 impl Connected {
-    fn new() -> Self {
+    fn new(log: Log) -> Self {
         Self {
             servers: Servers {
                 handle: Handle::current(),
                 running: HashMap::new(),
                 tools: HashMap::new(),
+                log,
             },
             actions: Vec::new(),
             problems: Vec::new(),
@@ -147,7 +151,11 @@ impl Connected {
     }
 }
 
-pub async fn connect(servers: BTreeMap<String, Server>, language: Language) -> Connected {
+pub async fn connect(
+    servers: BTreeMap<String, Server>,
+    language: Language,
+    log: &Log,
+) -> Connected {
     let starts = servers.into_iter().map(|(name, server)| {
         tokio::spawn(async move {
             let start = async {
@@ -164,7 +172,7 @@ pub async fn connect(servers: BTreeMap<String, Server>, language: Language) -> C
     });
     // All start together; the result is read by order of name: with two identical tools, the same one is always kept.
     let starts: Vec<_> = starts.collect();
-    let mut connected = Connected::new();
+    let mut connected = Connected::new(log.clone());
     for start in starts {
         match start.await {
             Ok((name, Ok((service, tools)))) => {
@@ -173,7 +181,10 @@ pub async fn connect(servers: BTreeMap<String, Server>, language: Language) -> C
                 }
                 connected.servers.running.insert(name, service);
             }
-            Ok((name, Err(error))) => connected.problems.push(format!("{name}: {error:#}")),
+            Ok((name, Err(error))) => {
+                connected.servers.stopped(&name, &format!("{error:#}"));
+                connected.problems.push(format!("{name}: {error:#}"));
+            }
             Err(error) => connected.problems.push(error.to_string()),
         }
     }
@@ -225,14 +236,29 @@ impl Servers {
         Some(self.called(server, tool, values))
     }
 
+    fn stopped(&self, server: &str, problem: &str) {
+        let details = json!({ "server": server, "isDone": false });
+        self.log
+            .write("server", details, || json!({ "problem": problem }));
+    }
+
     fn called(&self, server: &str, tool: &str, values: &Values) -> Result<String, String> {
         let service = self.running.get(server).ok_or("the server is stopped")?;
         let request = CallToolRequestParams::new(tool.to_string()).with_arguments(values.clone());
         let answer = self
             .handle
             .block_on(async { timeout(CALL_TIME, service.call_tool(request)).await })
-            .map_err(|_| "the server does not answer; a change may be done: read before you retry")?
-            .map_err(|error| error.to_string())?;
+            .map_err(|_| {
+                self.stopped(server, "no answer");
+                "the server does not answer; a change may be done: read before you retry"
+            })?
+            .map_err(|error| {
+                // The server itself refused the call: it still works.
+                if !matches!(error, ServiceError::McpError(_)) {
+                    self.stopped(server, &error.to_string());
+                }
+                error.to_string()
+            })?;
         let mut texts: Vec<_> = answer.content.iter().map(text_of).collect();
         let has_text = answer
             .content
@@ -327,7 +353,8 @@ mod tests {
             serde_json::from_value(json!({ "name": name, "inputSchema": { "type": "object" } }))
                 .unwrap()
         };
-        let mut connected = Connected::new();
+        let log = Log::new(std::path::Path::new(""), Default::default());
+        let mut connected = Connected::new(log);
         connected.add("a", &tool("b.c"), Language::En);
         connected.add("a.b", &tool("c"), Language::En);
         assert_eq!((connected.actions.len(), connected.problems.len()), (1, 1));

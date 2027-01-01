@@ -123,6 +123,17 @@ Pour l'employer, mets `models.conversation` à `online`, ou écris `/model onlin
 local-assistant --set online.allowed=true --set models.conversation=online
 ```
 
-## Prévu
+## Journal
 
-Ce réglage n'existe pas encore : journal.
+| Réglage | Défaut | Effet |
+|---|---|---|
+| `log.enabled` | `false` | Écrit ce qui s'est passé dans un fichier de cet ordinateur |
+| `log.exchanges` | `false` | Ajoute les demandes, les valeurs et les réponses |
+
+```json
+{ "log": { "enabled": true } }
+```
+
+Chaque ligne est un objet JSON avec son heure. Elle dit le départ du programme, chaque action et son résultat, chaque demande et sa fin, et un serveur MCP ou un modèle en échec. La commande `local-assistant settings` montre le chemin du fichier, après celui des réglages.
+
+Après 1 Mo, le fichier devient `log.old.jsonl` et remplace l'ancien : les lignes les plus vieilles partent d'abord. Lis [ce que contient le journal](security.md#journal).

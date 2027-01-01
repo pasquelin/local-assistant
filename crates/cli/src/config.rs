@@ -13,7 +13,7 @@ use local_assistant_core::{
 use local_assistant_models::{Catalog, Store};
 use serde_json::{Value, json};
 
-use crate::Common;
+use crate::{Common, log::Log};
 
 #[derive(Clone)]
 pub struct Config {
@@ -28,6 +28,7 @@ pub struct Config {
     pub conversations: PathBuf,
     /// Vectors already computed.
     pub cache: PathBuf,
+    pub log: Log,
 }
 
 /// Content of a JSON file, or `None` if it does not exist.
@@ -96,6 +97,7 @@ impl Config {
             agreements_file: folders.config_dir().join("online.json"),
             conversations: folders.data_local_dir().join("conversations"),
             cache: folders.cache_dir().to_path_buf(),
+            log: Log::new(folders.data_local_dir(), layered.settings.log),
             settings_file,
             layered,
         })

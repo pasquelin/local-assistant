@@ -67,6 +67,11 @@ impl Program {
             if message["id"] == self.count && message["method"].is_null() {
                 return (message, others);
             }
+            if message["method"] == "_local-assistant/run" {
+                let result = json!({ "text": "answer-okapi", "isError": true });
+                let answer = json!({ "jsonrpc": "2.0", "id": message["id"], "result": result });
+                writeln!(self.input, "{answer}").unwrap();
+            }
             others.push(message);
         }
     }
@@ -88,6 +93,11 @@ impl Drop for Program {
 
 /// Says "Hello" to each request, and counts them.
 fn service() -> (String, Arc<AtomicUsize>) {
+    service_that_begins_with(Vec::new())
+}
+
+/// Gives these pieces first, one for each request.
+fn service_that_begins_with(mut first: Vec<Value>) -> (String, Arc<AtomicUsize>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = format!("http://{}", listener.local_addr().unwrap());
     let count = Arc::new(AtomicUsize::new(0));
@@ -102,7 +112,11 @@ fn service() -> (String, Arc<AtomicUsize>) {
                 let size = link.read(&mut piece).unwrap();
                 all.push_str(&String::from_utf8_lossy(&piece[..size]));
             }
-            let text = json!({ "choices": [{ "delta": { "content": "Hello" }, "finish_reason": "stop" }] });
+            let (delta, end) = match first.pop() {
+                Some(delta) => (delta, "tool_calls"),
+                None => (json!({ "content": "Hello" }), "stop"),
+            };
+            let text = json!({ "choices": [{ "delta": delta, "finish_reason": end }] });
             write!(
                 link,
                 "HTTP/1.1 200 OK\r\nconnection: close\r\n\r\ndata: {text}\n\ndata: [DONE]\n\n"
@@ -341,4 +355,72 @@ fn a_kept_conversation_is_listed_continued_and_deleted() {
     assert!(deleted["result"].is_object(), "{deleted}");
     assert!(!file.exists());
     assert_eq!(list(&mut program, "Library"), json!([]));
+}
+
+/// The log after a request whose action fails, with a server that does not start.
+fn log_of(log: Value) -> Option<String> {
+    let home = tempfile::tempdir().unwrap();
+    let values = json!({ "action": "list_loans", "values": { "query": "value-okapi" } });
+    let call = json!({ "name": "read", "arguments": values.to_string() });
+    let call = json!({ "tool_calls": [{ "index": 0, "id": "a", "function": call }] });
+    let (address, _) = service_that_begins_with(vec![call]);
+    let mut own = settings(&address, true);
+    own["log"] = log;
+    let mut program = Program::start(home.path(), Some(&own));
+    let accepted = json!({ "application": "Library", "address": address });
+    program.ask("_local-assistant/online/accept", accepted);
+
+    let query = json!({ "query": { "type": "string" } });
+    let action = json!({
+        "id": "list_loans", "title": "List the loans", "operation": "read",
+        "input": { "type": "object", "properties": query },
+    });
+    let application = json!({ "name": "Library", "actions": [action] });
+    let secret = json!([{ "name": "KEY", "value": "secret-okapi" }]);
+    let server =
+        json!({ "name": "stock", "command": "/absent", "args": ["secret-okapi"], "env": secret });
+    let meta = json!({ "local-assistant/application": application });
+    let params = json!({ "cwd": "/", "mcpServers": [server], "_meta": meta });
+    let id = program.ask("session/new", params).0["result"]["sessionId"].clone();
+    let prompt = json!([{ "type": "text", "text": "request-okapi" }]);
+    let (_, others) = program.ask(
+        "session/prompt",
+        json!({ "sessionId": id, "prompt": prompt }),
+    );
+    let runs = |message: &Value| message["method"] == "_local-assistant/run";
+    assert!(others.iter().any(runs), "{others:?}");
+    let all = files(home.path());
+    let file = all.iter().find(|file| file.ends_with("log.jsonl"))?;
+    Some(std::fs::read_to_string(file).unwrap())
+}
+
+#[test]
+fn the_log_tells_what_failed_without_the_exchange() {
+    let text = log_of(json!({ "enabled": true })).unwrap();
+    let lines: Vec<Value> = text
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert!(lines.iter().all(|line| line["time"].is_string()), "{text}");
+    let has = |event: &str, name: &str, value: &str| {
+        let own = |line: &&Value| line["event"] == event && line[name] == value;
+        lines
+            .iter()
+            .find(own)
+            .is_some_and(|line| line["isDone"] != true)
+    };
+    assert!(has("action", "action", "list_loans"), "{text}");
+    assert!(has("server", "server", "stock"), "{text}");
+    assert!(has("request", "end", "done"), "{text}");
+    assert!(!text.contains("okapi"), "{text}");
+}
+
+#[test]
+fn the_log_is_off_by_default_and_a_second_setting_adds_the_exchange() {
+    assert_eq!(log_of(json!({})), None);
+    assert_eq!(log_of(json!({ "exchanges": true })), None);
+    let text = log_of(json!({ "enabled": true, "exchanges": true })).unwrap();
+    for word in ["request-okapi", "value-okapi", "answer-okapi"] {
+        assert!(text.contains(word), "{word}: {text}");
+    }
 }

@@ -476,8 +476,13 @@ impl Service {
         }
         let runtime = Handle::current();
         let (connected, models) = std::thread::scope(|scope| {
-            let connected =
-                scope.spawn(|| runtime.block_on(mcp::connect(servers, self.config.language())));
+            let connected = scope.spawn(|| {
+                runtime.block_on(mcp::connect(
+                    servers,
+                    self.config.language(),
+                    &self.config.log,
+                ))
+            });
             let models = opened.open(&self.config);
             (connected.join(), models)
         });
@@ -544,7 +549,8 @@ impl Service {
             calls: 0,
         };
         let mut assistant = lock(&session.assistant);
-        let answer = assistant.ask(&texts.join("\n"), &mut person, stop);
+        let log = &self.config.log;
+        let answer = log.ask(&mut assistant, &texts.join("\n"), &mut person, stop);
         let id = session.id.to_string();
         let kept = kept::save(&self.config, &id, &session.application, assistant.kept());
         drop(assistant);

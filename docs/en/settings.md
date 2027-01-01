@@ -123,6 +123,17 @@ To use it, set `models.conversation` to `online`, or write `/model online`. The 
 local-assistant --set online.allowed=true --set models.conversation=online
 ```
 
-## Planned
+## Log
 
-This setting does not exist yet: log.
+| Setting | Default | Effect |
+|---|---|---|
+| `log.enabled` | `false` | Writes what occurred in a file of this computer |
+| `log.exchanges` | `false` | Adds the requests, the values and the answers |
+
+```json
+{ "log": { "enabled": true } }
+```
+
+Each line is a JSON object with its time. It tells the start of the program, each action and its result, each request and its end, and an MCP server or a model that fails. The command `local-assistant settings` shows the path of the file, after the path of the settings.
+
+After 1 MB, the file becomes `log.old.jsonl` and replaces the former one: the oldest lines go first. Read [what the log contains](security.md#log).

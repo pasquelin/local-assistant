@@ -97,8 +97,8 @@ impl Opened {
             let search = open_search(config, &own, &mut self.meaning, &mut self.rank);
             (talk.join(), search)
         });
-        search?;
-        talk.unwrap_or_else(|_| bail!("the conversation model stopped"))
+        let done = search.and(talk.unwrap_or_else(|_| bail!("the conversation model stopped")));
+        done.inspect_err(|error| config.log.failed("models", error))
     }
 
     /// Gives the models to one conversation.

@@ -44,6 +44,13 @@ L'assistant n'a aucun droit propre. Il agit avec la session de la personne. L'ap
 - `local-assistant conversations delete ID` efface un fichier tout de suite.
 - Une conversation commencée avec un modèle local peut continuer avec un modèle en ligne, après l'accord. L'ancien échange quitte alors aussi l'ordinateur.
 
+## Journal
+
+- Le journal est éteint par défaut. Il ne quitte jamais l'ordinateur.
+- Il contient les noms des actions et des serveurs MCP, les heures et les résultats. Il ne contient ni demande, ni valeur, ni réponse, ni texte d'erreur, ni clé.
+- `log.exchanges` ajoute les demandes, les valeurs, les réponses et les textes d'erreur. Des données personnelles restent alors dans le fichier. Le programme montre un avertissement à chaque départ.
+- Seul l'utilisateur de la session peut lire le fichier. Pour l'effacer, supprime `log.jsonl` et `log.old.jsonl`.
+
 ## Service local
 
 Ces règles valent quand une page web parle à un service sur l'ordinateur :

@@ -62,7 +62,8 @@ fn connect(config: &Config, servers: BTreeMap<String, Server>) -> Connected {
             }
         })
         .collect();
-    let mut connected = Handle::current().block_on(mcp::connect(servers, config.language()));
+    let mut connected =
+        Handle::current().block_on(mcp::connect(servers, config.language(), &config.log));
     connected.problems.extend(problems);
     connected
 }
@@ -137,7 +138,9 @@ pub fn talk(config: &Config, options: TalkOptions) -> anyhow::Result<()> {
             allowed: options.allow,
         };
         let request = options.request.unwrap_or_default();
-        let answer = assistant.ask(&request, &mut script, &Stop::default());
+        let answer = config
+            .log
+            .ask(&mut assistant, &request, &mut script, &Stop::default());
         Script::write(&match &answer {
             Ok(text) => json!({ "type": "answer", "value": text }),
             Err(error) => json!({ "type": "error", "value": error.to_string() }),
@@ -208,7 +211,7 @@ fn answer(
         language: config.language(),
         stop: stop.clone(),
     };
-    let answer = assistant.ask(request, &mut desk, &stop);
+    let answer = config.log.ask(assistant, request, &mut desk, &stop);
     watch.abort();
     println!();
     answer
@@ -548,6 +551,7 @@ fn save(file: &Path, value: &Value) -> anyhow::Result<()> {
 
 pub fn settings(config: &Config) -> anyhow::Result<()> {
     println!("{}", config.settings_file.display());
+    println!("{}", config.log.file.display());
     println!(
         "{}",
         serde_json::to_string_pretty(&config.layered.settings)?
