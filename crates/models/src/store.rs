@@ -52,6 +52,11 @@ pub fn fingerprint(file: &Path) -> io::Result<String> {
     Ok(hexadecimal(&digest.finalize()))
 }
 
+/// SHA-256 of a text, in hexadecimal.
+pub fn digest(text: &str) -> String {
+    hexadecimal(&Sha256::digest(text))
+}
+
 fn hexadecimal(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }

@@ -1,12 +1,12 @@
-//! Three tools for another assistant. Their names never follow the language of the person.
-use serde_json::{Map, Value, json};
+//! Three tools for another assistant. Their names and their answers never follow the language of the person.
+use serde_json::{Map, json};
 
 use crate::{
     Language,
     approval::{Approval, ApprovalLine, ApprovalReply},
     conversation::{Event, Host, Question},
-    roles::{Call, ToolCard},
-    texts::{Named, fill, texts},
+    roles::ToolCard,
+    texts::{Named, fill, outer_texts},
     values::Values,
 };
 
@@ -16,7 +16,7 @@ pub const ACT: &str = "act";
 
 /// What another assistant reads before its first call.
 pub fn cards(application: &str) -> [ToolCard; 3] {
-    let texts = texts(Language::En);
+    let texts = outer_texts(Language::En);
     let card = |name: &str, about: &str, values: &[&Named], required: &[&str]| {
         let own = values.iter().map(|value| {
             let kind = match value.name {
@@ -45,31 +45,6 @@ pub fn cards(application: &str) -> [ToolCard; 3] {
         card(READ, texts.read.about, &[action, values, page], &["action"]),
         card(ACT, texts.act.about, &[action, values], &["action"]),
     ]
-}
-
-/// The same call, with the names that the engine uses in the language of the person.
-pub fn translated(tool: &str, given: &Values, language: Language) -> Option<Call> {
-    let own = texts(language);
-    let tool = match tool {
-        SEARCH => own.search.name,
-        READ => own.read.name,
-        ACT => own.act.name,
-        _ => return None,
-    };
-    let names = [
-        ("request", own.search_request.name),
-        ("action", own.action.name),
-        ("values", own.values.name),
-        ("page", own.page.name),
-    ];
-    let values: Map<_, _> = names
-        .into_iter()
-        .filter_map(|(name, own)| Some((own.to_string(), given.get(name)?.clone())))
-        .collect();
-    Some(Call {
-        tool: tool.to_string(),
-        values: Value::Object(values),
-    })
 }
 
 /// The interface of the application, with a card that tells who asks.

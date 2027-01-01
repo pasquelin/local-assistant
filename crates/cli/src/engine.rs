@@ -121,7 +121,7 @@ impl Opened {
     ) -> anyhow::Result<Assistant> {
         let mut own = config.clone();
         own.layered.settings.approval.write = Consent::Ask;
-        self.assemble(&own, application)
+        Ok(self.assemble(&own, application)?.for_another())
     }
 
     fn assemble(&mut self, config: &Config, application: Application) -> anyhow::Result<Assistant> {

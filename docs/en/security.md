@@ -53,7 +53,7 @@ The assistant has no rights of its own. It acts with the session of the person. 
 
 ## Another assistant
 
-With `mcp.serve`, the open application listens on `127.0.0.1` only. A program must first give a token, new at each start. The file that contains it can be read only by the session of the person, and disappears when the application closes.
+With `mcp.serve`, the open application listens on `127.0.0.1` only. Each side must prove that it knows a token, new at each start. Only the session of the person can read the file that contains it. This file disappears when the application closes; after a sudden stop, it stays but opens nothing.
 
 A program that runs in the session of the person can read this file, as it can read their other files. It can then read data without a card, if `approval.read` is `allow`. It cannot change anything without the card of the application.
 

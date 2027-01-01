@@ -3,7 +3,7 @@
 use std::{
     collections::{BTreeMap, HashMap},
     sync::{
-        Arc, Mutex, MutexGuard, PoisonError,
+        Arc, Mutex, MutexGuard, PoisonError, TryLockError,
         atomic::{AtomicBool, Ordering},
     },
     time::Duration,
@@ -50,7 +50,7 @@ use crate::{
     kept::{self, Place},
     mcp::{self, Server, Servers},
     online,
-    outer::Served,
+    outer::{Person, Served},
 };
 
 /// Description of the application, in the `_meta` of `session/new`.
@@ -66,7 +66,7 @@ const MODEL: &str = "model";
 const OUTER: &str = "outer";
 const ANSWER: &str = "answer";
 /// A stop is seen at this rhythm while a card is open.
-const WATCH: Duration = Duration::from_millis(50);
+pub const WATCH: Duration = Duration::from_millis(50);
 
 /// Asks the application to execute one of its actions.
 #[derive(Clone, Debug, Serialize, Deserialize, JsonRpcRequest)]
@@ -233,6 +233,7 @@ struct Service {
     session: Mutex<Option<Arc<Session>>>,
     /// Models without a conversation, ready for the next one.
     opened: Mutex<Opened>,
+    cards: Arc<Mutex<()>>,
     served: Served,
     has_forms: AtomicBool,
     downloads: Mutex<HashMap<String, Stop>>,
@@ -569,9 +570,12 @@ impl Service {
         }));
         if let Some(declared) = declared {
             let done = opened.outer(&self.config, declared).and_then(|assistant| {
-                let has_forms = self.has_forms.load(Ordering::Relaxed);
-                self.served
-                    .set(&self.config, &name, assistant, link, has_forms)
+                let person = Person {
+                    link: link.clone(),
+                    cards: self.cards.clone(),
+                    has_forms: self.has_forms.load(Ordering::Relaxed),
+                };
+                self.served.set(&self.config, &name, assistant, person)
             });
             if let Err(error) = done {
                 // The conversation works without it.
@@ -605,6 +609,7 @@ impl Service {
             .collect();
         let mut person = Remote {
             link,
+            cards: &self.cards,
             id: session.id.clone(),
             servers: Some(&session.servers),
             stop: stop.clone(),
@@ -741,6 +746,8 @@ fn server_of(server: McpServer) -> Option<(String, Server)> {
 /// The person, behind the application.
 pub struct Remote<'a> {
     link: &'a Connection,
+    /// Taken while a card is open: the person reads one card at a time.
+    cards: &'a Mutex<()>,
     id: SessionId,
     servers: Option<&'a Servers>,
     stop: Stop,
@@ -798,9 +805,16 @@ fn form(properties: Map<String, Value>) -> Result<ElicitationSchema, Error> {
 
 impl<'a> Remote<'a> {
     /// The person, for another assistant than the one of the application.
-    pub fn outer(link: &'a Connection, stop: Stop, has_forms: bool, language: Language) -> Self {
+    pub fn outer(
+        link: &'a Connection,
+        cards: &'a Mutex<()>,
+        stop: Stop,
+        has_forms: bool,
+        language: Language,
+    ) -> Self {
         Self {
             link,
+            cards,
             id: SessionId::new(OUTER),
             servers: None,
             stop,
@@ -808,12 +822,6 @@ impl<'a> Remote<'a> {
             language,
             calls: 0,
         }
-    }
-
-    /// The other assistant left, or no longer waits: nobody reads the answer of its card.
-    pub fn close_card(link: &Connection) {
-        let session_id = SessionId::new(OUTER);
-        let _ = link.send_notification(CardClosed { session_id });
     }
 }
 
@@ -832,6 +840,30 @@ impl Remote<'_> {
         })
     }
 
+    /// Shows a card, after the end of the one that is open.
+    fn card<R: JsonRpcRequest>(&self, request: R) -> Result<R::Response, Error> {
+        let _turn = loop {
+            match self.cards.try_lock() {
+                Ok(turn) => break turn,
+                Err(TryLockError::Poisoned(turn)) => break turn.into_inner(),
+                Err(TryLockError::WouldBlock) if self.stop.is_stopped() => {
+                    return Err(refused("stopped"));
+                }
+                Err(TryLockError::WouldBlock) => std::thread::sleep(WATCH),
+            }
+        };
+        if self.stop.is_stopped() {
+            return Err(refused("stopped"));
+        }
+        let reply = self.wait(self.link.send_request(request).block_task());
+        if self.servers.is_none() && self.stop.is_stopped() {
+            // The other assistant left, or no longer waits. The application knows the stops of its own requests.
+            let session_id = self.id.clone();
+            let _ = self.link.send_notification(CardClosed { session_id });
+        }
+        reply
+    }
+
     fn tell(&self, update: SessionUpdate) {
         // A closed application is seen at the next question.
         let _ = self
@@ -848,7 +880,7 @@ impl Remote<'_> {
         let scope = ElicitationSessionScope::new(self.id.clone());
         let mode = ElicitationFormMode::new(scope, form(properties)?);
         let request = CreateElicitationRequest::new(mode, text).meta(meta);
-        let reply = self.wait(self.link.send_request(request).block_task())?;
+        let reply = self.card(request)?;
         // Without a clear yes, the answer is no.
         let ElicitationAction::Accept(accepted) = reply.action else {
             return Ok(None);
@@ -874,7 +906,7 @@ impl Remote<'_> {
         ];
         let call = ToolCallUpdate::new(self.call(), fields);
         let request = RequestPermissionRequest::new(self.id.clone(), call, options).meta(meta);
-        let reply = self.wait(self.link.send_request(request).block_task())?;
+        let reply = self.card(request)?;
         Ok(match reply.outcome {
             RequestPermissionOutcome::Selected(chosen) => chosen.option_id.to_string() == "accept",
             _ => false,
@@ -899,7 +931,9 @@ impl Host for Remote<'_> {
         // Not cut by a stop: the person must know if the change is done.
         let answer = Handle::current()
             .block_on(self.link.send_request(request).block_task())
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| {
+                format!("{error}. A change may be done: read before you do it again")
+            })?;
         if answer.is_error {
             Err(answer.text)
         } else {
@@ -1047,6 +1081,7 @@ pub async fn serve(config: Config) -> anyhow::Result<()> {
         config,
         session: Mutex::default(),
         opened: Mutex::default(),
+        cards: Arc::default(),
         served: Served::default(),
         has_forms: AtomicBool::new(false),
         downloads: Mutex::default(),

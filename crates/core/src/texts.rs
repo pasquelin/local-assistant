@@ -57,6 +57,7 @@ pub struct Texts {
     pub speak: &'static str,
 }
 
+#[derive(Clone, Copy)]
 pub struct Named {
     pub name: &'static str,
     pub about: &'static str,
@@ -85,7 +86,28 @@ pub const fn texts(language: Language) -> &'static Texts {
     }
 }
 
-static EN: Texts = Texts {
+/// For another assistant: always in English, with the names of its three tools. The cards stay in
+/// the language of the person.
+pub const fn outer_texts(language: Language) -> &'static Texts {
+    const OUTER_EN: Texts = Texts {
+        search: named("search", EN.search.about),
+        unknown_action: "Unknown action: {}. Use search.",
+        repeated: ["Attention", "this same change is already made"],
+        ..EN
+    };
+    const OUTER_FR: Texts = Texts {
+        yes_no: FR.yes_no,
+        asker: FR.asker,
+        repeated: ["Attention", "cette même modification est déjà faite"],
+        ..OUTER_EN
+    };
+    match language {
+        Language::En => &OUTER_EN,
+        Language::Fr => &OUTER_FR,
+    }
+}
+
+const EN: Texts = Texts {
     rules: "You are the assistant of {}. {}
 For each request: 1. find, only if it gives the name of an object or a person; 2. choose one of the close actions, or use search_action if none is suitable; 3. read or act; 4. answer.
 You know nothing about the data: always read it before you answer. Never invent a number, a name or an identifier.
@@ -162,7 +184,7 @@ Answer in English, in short sentences, result first. Show no identifier. Use no 
     speak: "Answer the person now, in one or two sentences.",
 };
 
-static FR: Texts = Texts {
+const FR: Texts = Texts {
     rules: "Tu es l’assistant de {}. {}
 Pour toute demande : 1. trouver, seulement si elle donne le nom d’un objet ou d’une personne ; 2. choisir une des actions proches, ou employer chercher_action si aucune ne convient ; 3. lire ou agir ; 4. répondre.
 Tu ne sais rien des données : lis-les toujours avant de répondre. N’invente aucun chiffre, aucun nom, aucun identifiant.

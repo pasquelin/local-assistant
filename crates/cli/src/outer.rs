@@ -13,6 +13,7 @@ use local_assistant_core::{
     outer::{READ, SEARCH, cards},
     values::Values,
 };
+use local_assistant_models::digest;
 use rmcp::{
     ErrorData, RoleClient, RoleServer, ServerHandler, ServiceExt,
     model::{
@@ -21,18 +22,18 @@ use rmcp::{
         PaginatedRequestParams, ProgressNotificationParam, ServerCapabilities, ServerConfig,
         ServerResult, Tool, ToolAnnotations,
     },
-    service::{PeerRequestOptions, RequestContext, RunningService},
+    service::{PeerRequestOptions, RequestContext, RunningService, ServiceError},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use tokio::{
-    io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
+    io::{AsyncBufRead, AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
     net::{TcpListener, TcpStream},
-    time::{interval, timeout},
+    time::{interval, sleep, timeout},
 };
 
 use crate::{
-    acp::{Connection, Remote, lock},
+    acp::{Connection, Remote, WATCH, lock},
     config::{Config, read_json},
     kept,
 };
@@ -41,7 +42,8 @@ use crate::{
 const TOKEN_TIME: Duration = Duration::from_secs(5);
 /// Tells the other assistant that the person still reads the card.
 const WAITING: Duration = Duration::from_secs(5);
-const WATCH: Duration = Duration::from_millis(50);
+/// Longer than a token, a question and a proof.
+const LINE_LENGTH: u64 = 100;
 
 /// How to reach an open application. Only the user of this session can read the file.
 #[derive(Serialize, Deserialize)]
@@ -51,24 +53,42 @@ struct Door {
     token: String,
 }
 
+/// The interface of the application.
+#[derive(Clone)]
+pub struct Person {
+    pub link: Connection,
+    pub cards: Arc<Mutex<()>>,
+    pub has_forms: bool,
+}
+
+/// The actions of one conversation.
+#[derive(Clone)]
+struct Serving {
+    application: String,
+    assistant: Arc<Mutex<Assistant>>,
+}
+
 /// What the other assistants use, while the application is open.
 #[derive(Default)]
 pub struct Served {
-    assistant: Arc<Mutex<Option<Assistant>>>,
+    serving: Arc<Mutex<Option<Serving>>>,
     door: Mutex<Option<(PathBuf, Door)>>,
 }
 
 impl Served {
-    /// Gives the actions of a new conversation. The door opens with the first one.
+    /// Gives the actions of a new conversation, without waiting for a call in progress.
+    /// The door opens with the first one.
     pub fn set(
         &self,
         config: &Config,
         application: &str,
         assistant: Assistant,
-        link: &Connection,
-        has_forms: bool,
+        person: Person,
     ) -> anyhow::Result<()> {
-        *lock(&self.assistant) = Some(assistant);
+        *lock(&self.serving) = Some(Serving {
+            application: application.to_string(),
+            assistant: Arc::new(Mutex::new(assistant)),
+        });
         let mut door = lock(&self.door);
         if door.is_none() {
             let listener = std::net::TcpListener::bind(("127.0.0.1", 0))?;
@@ -78,17 +98,14 @@ impl Served {
                 port: listener.local_addr()?.port(),
                 token: uuid::Uuid::new_v4().to_string(),
             };
-            let outer = Outer {
-                assistant: self.assistant.clone(),
-                config: config.clone(),
-                link: link.clone(),
-                has_forms,
-                left: Stop::default(),
-            };
             tokio::spawn(welcome(
                 TcpListener::from_std(listener)?,
                 own.token.clone(),
-                outer,
+                Inside {
+                    serving: self.serving.clone(),
+                    config: config.clone(),
+                    person,
+                },
             ));
             let file = config.doors.join(format!("{}.json", std::process::id()));
             *door = Some((file, own));
@@ -96,8 +113,13 @@ impl Served {
         if let Some((file, own)) = door.as_mut()
             && own.application != application
         {
-            own.application = application.to_string();
-            kept::write(file, &serde_json::to_vec(own)?)?;
+            let new = Door {
+                application: application.to_string(),
+                token: own.token.clone(),
+                ..*own
+            };
+            kept::write(file, &serde_json::to_vec(&new)?)?;
+            *own = new;
         }
         Ok(())
     }
@@ -109,55 +131,75 @@ impl Served {
     }
 }
 
-async fn welcome(listener: TcpListener, token: String, outer: Outer) {
+/// What each other assistant shares.
+#[derive(Clone)]
+struct Inside {
+    serving: Arc<Mutex<Option<Serving>>>,
+    config: Config,
+    person: Person,
+}
+
+async fn welcome(listener: TcpListener, token: String, inside: Inside) {
     loop {
         let Ok((link, _)) = listener.accept().await else {
             // Too many files open, for example: the next try can succeed.
-            tokio::time::sleep(WATCH).await;
+            sleep(WATCH).await;
             continue;
         };
-        let (token, outer) = (token.clone(), outer.for_a_new_link());
+        let (token, inside) = (token.clone(), inside.clone());
         tokio::spawn(async move {
-            let left = outer.left.clone();
-            let _ = talk(link, &token, outer).await;
+            let left = Stop::default();
+            let _ = talk(link, &token, inside, left.clone()).await;
             // A card that waits for this assistant has no use any more.
             left.stop();
         });
     }
 }
 
-async fn talk(link: TcpStream, token: &str, outer: Outer) -> anyhow::Result<()> {
-    let (input, output) = link.into_split();
+async fn line(input: &mut (impl AsyncBufRead + Unpin)) -> anyhow::Result<String> {
+    let mut text = String::new();
+    let most = input.take(LINE_LENGTH);
+    timeout(TOKEN_TIME, { most }.read_line(&mut text)).await??;
+    Ok(text.trim_end().to_string())
+}
+
+/// Each side proves that it knows the token. The application first: after a sudden stop, another
+/// program can have its port.
+async fn talk(link: TcpStream, token: &str, inside: Inside, left: Stop) -> anyhow::Result<()> {
+    let (input, mut output) = link.into_split();
     let mut input = BufReader::new(input);
-    let mut given = String::new();
-    let most = token.len() as u64 + 1;
-    timeout(TOKEN_TIME, (&mut input).take(most).read_line(&mut given)).await??;
-    if given.trim_end() != token {
+    let question = line(&mut input).await?;
+    output
+        .write_all(format!("{}\n", proof(token, &question)).as_bytes())
+        .await?;
+    if line(&mut input).await? != token {
         bail!("wrong token");
     }
-    outer.serve((input, output)).await?.waiting().await?;
+    let application = lock(&inside.serving)
+        .as_ref()
+        .map(|own| own.application.clone());
+    let outer = Outer {
+        inside,
+        application: application.unwrap_or_default(),
+        left: left.clone(),
+    };
+    let mut service = outer.serve((input, output)).await?;
+    while !left.is_stopped() && !service.is_closed() && !service.is_transport_closed() {
+        sleep(WATCH).await;
+    }
+    service.close().await?;
     Ok(())
+}
+
+fn proof(token: &str, question: &str) -> String {
+    digest(&format!("{token} {question}"))
 }
 
 /// One other assistant, connected.
 struct Outer {
-    assistant: Arc<Mutex<Option<Assistant>>>,
-    config: Config,
-    link: Connection,
-    has_forms: bool,
+    inside: Inside,
+    application: String,
     left: Stop,
-}
-
-impl Outer {
-    fn for_a_new_link(&self) -> Self {
-        Self {
-            assistant: self.assistant.clone(),
-            config: self.config.clone(),
-            link: self.link.clone(),
-            has_forms: self.has_forms,
-            left: Stop::default(),
-        }
-    }
 }
 
 fn said(answer: Result<String, String>) -> CallToolResponse {
@@ -173,30 +215,38 @@ impl ServerHandler for Outer {
         request: CallToolRequestParams,
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
+        let serving = lock(&self.inside.serving).clone();
+        let Some(serving) = serving.filter(|own| own.application == self.application) else {
+            // The same program now serves an application with another name.
+            self.left.stop();
+            return Ok(said(Err(format!("{} is not open", self.application))));
+        };
         let asker = context.peer.peer_info();
         let asker = asker.map_or_else(String::new, |own| own.client_info.name.clone());
-        let given = request.arguments.unwrap_or_default();
         let stop = Stop::default();
-        let (own, assistant, link) = (stop.clone(), self.assistant.clone(), self.link.clone());
-        let (config, has_forms) = (self.config.clone(), self.has_forms);
+        let (own, inside) = (stop.clone(), self.inside.clone());
         let mut work = tokio::task::spawn_blocking(move || {
-            let mut assistant = lock(&assistant);
-            let Some(assistant) = assistant.as_mut().filter(|_| !own.is_stopped()) else {
+            let mut assistant = lock(&serving.assistant);
+            if own.is_stopped() {
                 return Err("stopped".into());
-            };
-            let mut person = Remote::outer(&link, own, has_forms, config.language());
-            let mut host = config.log.host(&mut person);
-            assistant.outer_call(&request.name, &given, &asker, &mut host)
+            }
+            let Person {
+                link,
+                cards,
+                has_forms,
+            } = &inside.person;
+            let language = inside.config.language();
+            let mut person = Remote::outer(link, cards, own, *has_forms, language);
+            let mut host = inside.config.log.host(&mut person);
+            let given = request.arguments.unwrap_or_default();
+            assistant.outer_call(request.name.into_owned(), given, &asker, &mut host)
         });
         loop {
             tokio::select! {
                 done = &mut work => {
-                    if stop.is_stopped() {
-                        Remote::close_card(&self.link);
-                    }
                     return Ok(said(done.unwrap_or_else(|error| Err(error.to_string()))));
                 }
-                () = tokio::time::sleep(WATCH) => {
+                () = sleep(WATCH) => {
                     if context.ct.is_cancelled() || self.left.is_stopped() {
                         stop.stop();
                     }
@@ -260,13 +310,19 @@ impl Bridge {
                 }
                 Err(error) => return Err(error.into()),
             };
+            let question = uuid::Uuid::new_v4().to_string();
+            stream.write_all(format!("{question}\n").as_bytes()).await?;
+            let mut stream = BufReader::new(stream);
+            if line(&mut stream).await.ok() != Some(proof(&door.token, &question)) {
+                continue;
+            }
             stream
                 .write_all(format!("{}\n", door.token).as_bytes())
                 .await?;
             let asker = asker.clone().unwrap_or_else(|| Implementation::new("", ""));
             let client = ClientConfig::new(ClientCapabilities::default(), asker);
-            // Another program can have this port now: it does not know the token.
-            let Ok(Ok(own)) = timeout(TOKEN_TIME, client.serve(stream.into_split())).await else {
+            let Ok(Ok(own)) = timeout(TOKEN_TIME, client.serve(tokio::io::split(stream))).await
+            else {
                 continue;
             };
             let own = Arc::new(own);
@@ -304,7 +360,7 @@ impl Bridge {
                         Ok(Ok(ServerResult::CallToolResult(own))) => {
                             Ok(CallToolResponse::Complete(own))
                         }
-                        Ok(Err(error)) => Err(error.into()),
+                        Ok(Err(error @ ServiceError::McpError(_))) => Err(error.into()),
                         _ if is_change => bail!(
                             "the application closed; the change may be done: read before you retry"
                         ),

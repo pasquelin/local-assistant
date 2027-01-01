@@ -219,7 +219,7 @@ With the setting `conversation.keep`, the engine keeps each conversation on this
 | `session/delete` | To the engine | Standard. Closes the conversation if it is open |
 | `session/prompt`, `session/cancel` | To the engine | Standard |
 | `session/set_config_option` | To the engine | Option `model`: identifier of a conversation model |
-| `_local-assistant/run` | To the application | `sessionId`, `action`, `values`. Answer: `text`, `isError` |
+| `_local-assistant/run` | To the application | `sessionId` (`outer` for [another assistant](mcp.md)), `action`, `values`. Answer: `text`, `isError` |
 | `elicitation/create` | To the application | Card or form of questions. The whole card is in `_meta["local-assistant/approval"]`, the questions in `_meta["local-assistant/questions"]` |
 | `session/request_permission` | To the application | Simple approval, if the application announced no form |
 | `_local-assistant/card-closed` | To the application | Another assistant no longer waits for its card: close it. The cards of another assistant have the session `outer`, and `session/cancel` does not close them |

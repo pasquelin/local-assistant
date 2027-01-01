@@ -53,13 +53,16 @@ const start = async () => {
     new Promise(resolve => {
       const end = answer => {
         ipcMain.removeAllListeners('reply')
+        signal.removeEventListener('abort', stop)
+        window.removeListener('closed', stop)
         send('close-card')
         resolve(answer)
       }
+      const stop = () => end(null)
       ipcMain.removeAllListeners('reply')
       ipcMain.once('reply', (_event, answer) => end(answer))
-      signal.addEventListener('abort', () => end(null), { once: true })
-      window.once('closed', () => end(null))
+      signal.addEventListener('abort', stop, { once: true })
+      window.once('closed', stop)
       send(channel, value)
     })
 

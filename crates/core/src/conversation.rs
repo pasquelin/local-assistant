@@ -130,6 +130,8 @@ pub struct Kept {
     pub memory: Memory,
 }
 
+const ASKER_LENGTH: usize = 60;
+
 pub struct Assistant {
     talk: Box<dyn Talk + Send>,
     tools: Toolbox,
@@ -247,32 +249,41 @@ impl Assistant {
         self.tools.close_actions(request)
     }
 
+    /// For the calls of another assistant only: see `outer_call`.
+    #[must_use]
+    pub fn for_another(mut self) -> Self {
+        self.tools.serve_another();
+        self
+    }
+
     /// A call of another assistant, outside the conversation. Every change shows its card.
     pub fn outer_call(
         &mut self,
-        tool: &str,
-        given: &Values,
+        tool: String,
+        given: Values,
         asker: &str,
         host: &mut dyn Host,
     ) -> Result<String, String> {
         let texts = self.tools.texts();
-        let language = self.tools.language();
-        let call = outer::translated(tool, given, language)
-            .ok_or_else(|| fill(texts.unknown_tool, &[tool]))?;
+        if ![outer::SEARCH, outer::READ, outer::ACT].contains(&tool.as_str()) {
+            return Err(fill(texts.unknown_tool, &[&tool]));
+        }
         let [label, unknown] = texts.asker;
-        let asker = if asker.trim().is_empty() {
-            unknown
-        } else {
-            asker
-        };
+        // It says its own name: short and on one line, it cannot look like another part of the card.
+        let words: Vec<_> = asker.split_whitespace().collect();
+        let mut asker: String = words.join(" ").chars().take(ASKER_LENGTH).collect();
+        if asker.is_empty() {
+            asker = unknown.into();
+        }
         let mut host = outer::Asked {
             asker: ApprovalLine {
                 label: label.into(),
-                value: asker.into(),
+                value: asker,
             },
             host: &mut Shown(host),
         };
-        match self.tools.run(&call, &mut host) {
+        let values = Value::Object(given);
+        match self.tools.run(&Call { tool, values }, &mut host) {
             Ok(text) => Ok(text),
             Err(Problem::Nothing(text)) => Err(text.into()),
             Err(Problem::Failed(text)) => Err(text),

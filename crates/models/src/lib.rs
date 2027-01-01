@@ -11,4 +11,4 @@ pub use cache::CachedMeaning;
 pub use catalog::{Catalog, ModelCard, Role};
 pub use llama::{LlamaMeaning, LlamaRank, LlamaTalk, LoraFile};
 pub use online::OnlineTalk;
-pub use store::Store;
+pub use store::{Store, digest};

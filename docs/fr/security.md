@@ -53,7 +53,7 @@ L'assistant n'a aucun droit propre. Il agit avec la session de la personne. L'ap
 
 ## Un autre assistant
 
-Avec `mcp.serve`, l'application ouverte écoute seulement sur `127.0.0.1`. Un programme doit d'abord donner un jeton, nouveau à chaque démarrage. Seule la session de la personne peut lire le fichier qui le contient, et ce fichier disparaît à la fermeture de l'application.
+Avec `mcp.serve`, l'application ouverte écoute seulement sur `127.0.0.1`. Chaque côté doit prouver qu'il connaît un jeton, nouveau à chaque démarrage. Seule la session de la personne peut lire le fichier qui le contient. Ce fichier disparaît à la fermeture de l'application ; après un arrêt brutal, il reste mais n'ouvre rien.
 
 Un programme lancé dans la session de la personne peut lire ce fichier, comme ses autres fichiers. Il peut alors lire des données sans carte, si `approval.read` vaut `allow`. Il ne peut rien modifier sans la carte de l'application.
 
