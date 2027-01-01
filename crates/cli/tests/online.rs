@@ -31,6 +31,9 @@ impl Program {
             .env("HOME", home)
             .env_remove("XDG_CONFIG_HOME")
             .env_remove("XDG_DATA_HOME")
+            // Nothing for a service of this computer can go there: the trials would fail.
+            .env("HTTP_PROXY", "http://127.0.0.1:9")
+            .env("ALL_PROXY", "http://127.0.0.1:9")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
@@ -199,5 +202,30 @@ fn the_person_cannot_allow_it_in_the_place_of_the_application() {
         let (refused, _) = program.ask("_local-assistant/online/accept", own);
         assert!(refused["error"].is_object(), "{refused}");
     }
+    assert_eq!(count.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn the_agreement_is_read_again_before_each_message() {
+    let home = tempfile::tempdir().unwrap();
+    let (address, count) = service();
+    let mut program = Program::start(home.path(), Some(&settings(&address, true)));
+    let own = json!({ "application": "Library", "address": address });
+    program.ask("_local-assistant/online/accept", own);
+    let session = program.open()["result"]["sessionId"].clone();
+    // The person withdraws it from a terminal, beside the application.
+    let done = Command::new(env!("CARGO_BIN_EXE_local-assistant"))
+        .args(["online", "refuse", "Library"])
+        .env("HOME", home.path())
+        .env_remove("XDG_CONFIG_HOME")
+        .status()
+        .unwrap();
+    assert!(done.success());
+    let prompt = json!([{ "type": "text", "text": "Good morning" }]);
+    let (answer, _) = program.ask(
+        "session/prompt",
+        json!({ "sessionId": session, "prompt": prompt }),
+    );
+    assert!(answer["error"].is_object(), "{answer}");
     assert_eq!(count.load(Ordering::SeqCst), 0);
 }

@@ -1,16 +1,12 @@
 //! A conversation model behind a service on the network. Only the conversation leaves the computer.
-use std::{
-    collections::BTreeMap,
-    io::{BufRead, BufReader},
-    sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel},
-    time::{Duration, Instant},
-};
+use std::{collections::BTreeMap, time::Duration};
 
 use local_assistant_core::{
     ModelError,
     roles::{Call, End, Limits, Message, OnlineUse, Reply, Stop, Talk, Transcript},
     settings::{Online, Service},
 };
+use reqwest::{Client, RequestBuilder, redirect};
 use serde_json::{Value, json};
 
 const CLAUDE: &str = "https://api.anthropic.com";
@@ -19,8 +15,7 @@ const OPENAI: &str = "https://api.openai.com/v1";
 /// A service can think for a long time without a word.
 const SILENCE: Duration = Duration::from_secs(300);
 const STOP_DELAY: Duration = Duration::from_millis(50);
-const MOST_BYTES: u64 = 64 * 1024 * 1024;
-const MOST_ERROR_BYTES: u64 = 64 * 1024;
+const MOST_BYTES: usize = 64 * 1024 * 1024;
 /// Between the answers of the tools and a new request: a service can refuse one after the other.
 const NO_ANSWER: &str = "(no answer)";
 
@@ -32,20 +27,22 @@ pub fn address(online: &Online) -> Result<String, ModelError> {
     });
     let own = own.trim_end_matches('/');
     let wrong = || ModelError::Other("the address of the online model is wrong".into());
-    let uri: ureq::http::Uri = own.parse().map_err(|_| wrong())?;
-    let host = uri.host().ok_or_else(wrong)?;
+    let url: reqwest::Url = own.parse().map_err(|_| wrong())?;
+    let host = url.host_str().ok_or_else(wrong)?;
     let is_here = ["localhost", "127.0.0.1", "[::1]"].contains(&host);
     // A name before "@" can make another service look like a known one.
     let is_clear = !own.contains(['@', '?', '#']) && !own.chars().any(char::is_whitespace);
-    match uri.scheme_str() {
-        Some("https") if is_clear => Ok(own.to_string()),
-        Some("http") if is_clear && is_here => Ok(own.to_string()),
-        Some("http") if is_clear => Err(ModelError::Other(
+    match url.scheme() {
+        "https" if is_clear => Ok(own.to_string()),
+        "http" if is_clear && is_here => Ok(own.to_string()),
+        "http" if is_clear => Err(ModelError::Other(
             "the address of the online model must start with https".into(),
         )),
         _ => Err(wrong()),
     }
 }
+
+type Permit = Box<dyn Fn() -> Result<(), ModelError> + Send>;
 
 pub struct OnlineTalk {
     service: Service,
@@ -53,44 +50,46 @@ pub struct OnlineTalk {
     model: String,
     key: Option<String>,
     turn_tokens: usize,
-    agent: ureq::Agent,
+    client: Client,
+    /// Called before each message: the person can withdraw their agreement at any time.
+    permit: Permit,
     /// Messages of Claude as it wrote them, by rank: its reasoning is signed, and goes back unchanged.
     written: BTreeMap<usize, Value>,
     epoch: u64,
 }
 
 impl OnlineTalk {
-    pub fn new(online: &Online, key: Option<String>) -> Result<Self, ModelError> {
-        let config = ureq::Agent::config_builder()
+    pub fn new(online: &Online, key: Option<String>, permit: Permit) -> Result<Self, ModelError> {
+        let address = address(online)?;
+        let mut client = Client::builder()
             // Another address would receive the key and the conversation.
-            .max_redirects(0)
-            .max_redirects_will_error(false)
-            .http_status_as_error(false)
-            .timeout_connect(Some(Duration::from_secs(20)))
-            .timeout_recv_response(Some(SILENCE))
-            .build();
+            .redirect(redirect::Policy::none())
+            .connect_timeout(Duration::from_secs(20));
+        if address.starts_with("http://") {
+            // A proxy of the network would read a conversation that stays on this computer.
+            client = client.no_proxy();
+        }
         Ok(Self {
             service: online.service,
-            address: address(online)?,
+            address,
             model: online.model.clone(),
             key,
             turn_tokens: online.turn_tokens,
-            agent: config.into(),
+            client: client
+                .build()
+                .map_err(|error| ModelError::Other(error.to_string()))?,
+            permit,
             written: BTreeMap::new(),
             epoch: 0,
         })
     }
 
-    fn request(
-        &self,
-        transcript: &Transcript,
-        tokens: usize,
-    ) -> (ureq::RequestBuilder<ureq::typestate::WithBody>, Value) {
+    fn request(&self, transcript: &Transcript, tokens: usize) -> RequestBuilder {
         let tokens = tokens.max(1);
         match self.service {
             Service::Claude => {
                 let mut request = self
-                    .agent
+                    .client
                     .post(format!("{}/v1/messages", self.address))
                     .header("anthropic-version", CLAUDE_VERSION);
                 if let Some(key) = &self.key {
@@ -108,11 +107,11 @@ impl OnlineTalk {
                     })).collect::<Value>(),
                     "messages": claude_messages(transcript, &self.written),
                 });
-                (request, body)
+                request.body(body.to_string())
             }
             Service::OpenAi => {
                 let mut request = self
-                    .agent
+                    .client
                     .post(format!("{}/chat/completions", self.address));
                 if let Some(key) = &self.key {
                     request = request.header("authorization", format!("Bearer {key}"));
@@ -142,7 +141,7 @@ impl OnlineTalk {
                         })
                         .collect();
                 }
-                (request, body)
+                request.body(body.to_string())
             }
         }
     }
@@ -168,16 +167,25 @@ impl Talk for OnlineTalk {
             self.written.clear();
             self.epoch = transcript.epoch;
         }
-        let (request, body) = self.request(transcript, limits.tokens);
-        let (sender, messages) = sync_channel(64);
-        // In its own thread: a silent service must not block a stop.
-        std::thread::spawn(move || receive(request, &body, &sender));
+        (self.permit)()?;
+        let request = self.request(transcript, limits.tokens);
         let mut answer: Box<dyn Answer> = match self.service {
             Service::Claude => Box::<ClaudeAnswer>::default(),
             Service::OpenAi => Box::<OpenAiAnswer>::default(),
         };
-        let is_whole = follow(&messages, stop, &mut |message| {
-            answer.read(message, on_text)
+        // The requests of the engine wait: each one has its own thread already.
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|error| ModelError::Other(error.to_string()))?;
+        let mut read = |message: &Value| answer.read(message, on_text);
+        let is_whole = runtime.block_on(async {
+            tokio::select! {
+                biased;
+                // The link closes with the other branch: the service stops writing.
+                () = stopped(stop) => Ok(false),
+                done = receive(request, &mut read) => done.map(|()| true),
+            }
         })?;
         let (mut reply, written) = answer.end();
         if !is_whole {
@@ -194,88 +202,81 @@ impl Talk for OnlineTalk {
     }
 }
 
-/// Gives each message to `read`, until it says that the answer is whole. `false`: the person stopped.
-fn follow(
-    messages: &Receiver<Result<Value, ModelError>>,
-    stop: &Stop,
-    read: &mut dyn FnMut(&Value) -> Result<bool, ModelError>,
-) -> Result<bool, ModelError> {
-    let mut last = Instant::now();
-    loop {
-        if stop.is_stopped() {
-            return Ok(false);
-        }
-        match messages.recv_timeout(STOP_DELAY) {
-            Ok(message) => {
-                last = Instant::now();
-                if read(&message?)? {
-                    return Ok(true);
-                }
-            }
-            Err(RecvTimeoutError::Timeout) if last.elapsed() < SILENCE => {}
-            Err(RecvTimeoutError::Timeout) => {
-                return Err(ModelError::Other("the online model does not answer".into()));
-            }
-            Err(RecvTimeoutError::Disconnected) => {
-                return Err(ModelError::Other(
-                    "the online model stopped before the end of its answer".into(),
-                ));
-            }
-        }
+async fn stopped(stop: &Stop) {
+    while !stop.is_stopped() {
+        tokio::time::sleep(STOP_DELAY).await;
     }
 }
 
-/// Reads the answer, message by message. It ends when nobody listens any more.
-fn receive(
-    request: ureq::RequestBuilder<ureq::typestate::WithBody>,
-    body: &Value,
-    sender: &SyncSender<Result<Value, ModelError>>,
-) {
-    let fail = |problem: String| {
-        let _ = sender.send(Err(ModelError::Other(problem)));
-    };
-    let mut response = match request
-        .header("content-type", "application/json")
-        .send(body.to_string())
-    {
-        Ok(response) => response,
-        Err(error) => return fail(format!("the online model cannot be reached: {error}")),
-    };
+async fn in_time<T>(
+    work: impl Future<Output = Result<T, reqwest::Error>>,
+) -> Result<T, ModelError> {
+    match tokio::time::timeout(SILENCE, work).await {
+        Ok(Ok(done)) => Ok(done),
+        Ok(Err(error)) if error.is_connect() => Err(ModelError::Other(format!(
+            "the online model cannot be reached: {error}"
+        ))),
+        Ok(Err(error)) => Err(ModelError::Other(format!(
+            "the online model stopped: {error}"
+        ))),
+        Err(_) => Err(ModelError::Other("the online model does not answer".into())),
+    }
+}
+
+/// Gives each message to `read`, until it says that the answer is whole.
+async fn receive(
+    request: RequestBuilder,
+    read: &mut dyn FnMut(&Value) -> Result<bool, ModelError>,
+) -> Result<(), ModelError> {
+    let request = request.header("content-type", "application/json");
+    let mut response = in_time(request.send()).await?;
     let status = response.status().as_u16();
+    let (mut waiting, mut count) = (Vec::new(), 0);
+    while let Some(piece) = in_time(response.chunk()).await? {
+        count += piece.len();
+        if count > MOST_BYTES {
+            return Err(ModelError::Other(
+                "the answer of the online model is too long".into(),
+            ));
+        }
+        waiting.extend_from_slice(&piece);
+        while let (200, Some(end)) = (status, waiting.iter().position(|letter| *letter == b'\n')) {
+            let line: Vec<_> = waiting.drain(..=end).collect();
+            if let Some(message) = message(&String::from_utf8_lossy(&line))?
+                && read(&message)?
+            {
+                return Ok(());
+            }
+        }
+    }
+    let rest = String::from_utf8_lossy(&waiting);
     if status != 200 {
-        let text = response
-            .body_mut()
-            .with_config()
-            .limit(MOST_ERROR_BYTES)
-            .read_to_string()
-            .unwrap_or_default();
-        let _ = sender.send(Err(refusal(status, &text)));
-        return;
+        return Err(refusal(status, &rest));
     }
-    let reader = response
-        .into_body()
-        .into_with_config()
-        .limit(MOST_BYTES)
-        .reader();
-    for line in BufReader::new(reader).lines() {
-        let line = match line {
-            Ok(line) => line,
-            Err(error) => return fail(format!("the online model stopped: {error}")),
-        };
-        // The other lines repeat the name of the message, or keep the link open.
-        let Some(data) = line.strip_prefix("data:").map(str::trim) else {
-            continue;
-        };
-        if data == "[DONE]" {
-            let _ = sender.send(Ok(Value::Null));
-            return;
-        }
-        let message = serde_json::from_str(data)
-            .map_err(|_| ModelError::Other("the online model sent an unreadable answer".into()));
-        if sender.send(message).is_err() {
-            return;
-        }
+    // Some services say nothing at the end.
+    let last = message(&rest)?;
+    if last.map_or(Ok(false), |last| read(&last))? || read(&Value::Null)? {
+        return Ok(());
     }
+    Err(cut())
+}
+
+/// `null`: the mark of the end.
+fn message(line: &str) -> Result<Option<Value>, ModelError> {
+    // The other lines repeat the name of the message, or keep the link open.
+    let Some(data) = line.strip_prefix("data:").map(str::trim) else {
+        return Ok(None);
+    };
+    if data == "[DONE]" {
+        return Ok(Some(Value::Null));
+    }
+    let read = serde_json::from_str(data)
+        .map_err(|_| ModelError::Other("the online model sent an unreadable answer".into()));
+    read.map(Some)
+}
+
+fn cut() -> ModelError {
+    ModelError::Other("the online model stopped before the end of its answer".into())
 }
 
 /// The reason of a service, without what it says of the key.
@@ -283,13 +284,22 @@ fn refusal(status: u16, text: &str) -> ModelError {
     let body: Value = serde_json::from_str(text).unwrap_or_default();
     let error = &body["error"];
     let reason = error["message"].as_str().or(error.as_str()).unwrap_or("");
-    let is_full = error["code"] == "context_length_exceeded"
-        || ["too long", "maximum context length", "context window"]
-            .iter()
-            .any(|sign| reason.contains(sign));
+    let is_full = status == 413
+        || error["code"] == "context_length_exceeded"
+        || error["type"] == "exceed_context_size_error"
+        || [
+            "too long",
+            "maximum context length",
+            "context window",
+            "context size",
+        ]
+        .iter()
+        .any(|sign| reason.contains(sign));
     ModelError::Other(match status {
         400 | 413 if is_full => return ModelError::Full,
-        401 | 403 => "the online model refused the key".into(),
+        401 | 403 => "the online model refused the key: withdraw the agreement, then give \
+                      another key"
+            .into(),
         429 => "the online model received too many requests, or the account has no credit".into(),
         300..=399 => "the online model moved to another address".into(),
         _ if reason.is_empty() => format!("the online model refused the request ({status})"),
@@ -381,9 +391,7 @@ impl Answer for ClaudeAnswer {
                         self.end = Some(End::Finished);
                     }
                     Some("refusal") => {
-                        return Err(ModelError::Other(
-                            "the online model refuses this request".into(),
-                        ));
+                        return Err(ModelError::Refused);
                     }
                     // A limit, or a reason of a later version: a cut call never runs.
                     Some(_) => self.end = Some(End::Cut),
@@ -449,12 +457,7 @@ impl Answer for OpenAiAnswer {
     fn read(&mut self, message: &Value, on_text: &mut dyn FnMut(&str)) -> Result<bool, ModelError> {
         // The mark of the end.
         if message.is_null() {
-            return match self.end {
-                Some(_) => Ok(true),
-                None => Err(ModelError::Other(
-                    "the online model stopped before the end of its answer".into(),
-                )),
-            };
+            return self.end.map(|_| true).ok_or_else(cut);
         }
         if message["error"].is_object() {
             return Err(failure(&message["error"]));
@@ -483,9 +486,7 @@ impl Answer for OpenAiAnswer {
             None => {}
             Some("stop" | "tool_calls") => self.end = Some(End::Finished),
             Some("content_filter") => {
-                return Err(ModelError::Other(
-                    "the online model refuses this request".into(),
-                ));
+                return Err(ModelError::Refused);
             }
             Some(_) => self.end = Some(End::Cut),
         }
@@ -605,9 +606,9 @@ fn claude_messages(transcript: &Transcript, written: &BTreeMap<usize, Value>) ->
                 // An empty message is refused.
                 if content.as_array().is_some_and(|blocks| !blocks.is_empty()) {
                     messages.push(json!({ "role": "assistant", "content": content }));
+                    after_tools = !ids.is_empty();
                 }
-                after_tools = !ids.is_empty();
-                if after_tools {
+                if !ids.is_empty() {
                     let mut results: Vec<_> = ids
                         .iter()
                         .zip(texts)
@@ -621,6 +622,7 @@ fn claude_messages(transcript: &Transcript, written: &BTreeMap<usize, Value>) ->
                     messages.push(json!({ "role": "user", "content": results }));
                 } else if !others.is_empty() {
                     messages.push(json!({ "role": "user", "content": others }));
+                    after_tools = false;
                 }
             }
         }
@@ -632,7 +634,13 @@ fn openai_messages(transcript: &Transcript) -> Value {
     let mut messages = vec![json!({ "role": "system", "content": transcript.rules })];
     for step in steps(transcript) {
         match step {
-            Step::Person(text) => messages.push(json!({ "role": "user", "content": text })),
+            Step::Person(text) => {
+                // Some services refuse a person just after a tool.
+                if messages.last().is_some_and(|last| last["role"] == "tool") {
+                    messages.push(json!({ "role": "assistant", "content": NO_ANSWER }));
+                }
+                messages.push(json!({ "role": "user", "content": text }));
+            }
             Step::Assistant {
                 rank,
                 text,

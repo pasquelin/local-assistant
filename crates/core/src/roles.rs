@@ -27,6 +27,9 @@ pub enum ModelError {
     /// The conversation does not fit in the memory of the model.
     #[error("the conversation is too long for the model")]
     Full,
+    /// The model does not want to answer this request.
+    #[error("the model refuses this request")]
+    Refused,
     #[error("{0}")]
     Other(String),
 }

@@ -3,7 +3,7 @@ use std::{collections::BTreeMap, fs};
 
 use anyhow::{Context, bail};
 use keyring::Entry;
-use local_assistant_core::{Language, Talk, settings::ONLINE};
+use local_assistant_core::{Language, ModelError, Talk, settings::ONLINE};
 use local_assistant_models::{OnlineTalk, online::address};
 use serde::Serialize;
 
@@ -136,33 +136,57 @@ pub fn accept(
 pub fn refuse(config: &Config, application: &str) -> anyhow::Result<()> {
     let mut own = agreements(config)?;
     let former = own.remove(application).unwrap_or_default();
+    // First the agreement: whatever happens next, nothing leaves any more.
     write(config, &own)?;
     for address in former {
         if own.values().flatten().any(|other| *other == address) {
             continue;
         }
-        match entry(&address)?.delete_credential() {
-            Ok(()) | Err(keyring::Error::NoEntry) => {}
+        let done = entry(&address).and_then(|entry| match entry.delete_credential() {
+            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+            Err(error) => Err(error.into()),
+        });
+        match done {
+            Ok(()) => {}
+            Err(_) if is_here(&address) => {}
             Err(error) => {
-                return Err(error).context("the protected storage of the system keeps the key");
+                return Err(error).with_context(|| {
+                    format!(
+                        "nothing leaves any more, but the protected storage of the system keeps \
+                         the key \"local-assistant\" of {address}: delete it there"
+                    )
+                });
             }
         }
     }
     Ok(())
 }
 
+/// A service on this computer often needs no key, and the system can have no storage.
+fn is_here(address: &str) -> bool {
+    address.starts_with("http://")
+}
+
 pub fn open(config: &Config, application: &str) -> anyhow::Result<Box<dyn Talk + Send>> {
-    if !is_accepted(config, application)? {
-        bail!("the person did not agree to use an online model");
-    }
+    check(config, application)?;
     let address = service(config)?;
     let key = match key(&address) {
-        // A service on this computer often needs no key, and the system can have no storage.
-        Err(_) if address.starts_with("http://") => None,
+        Err(_) if is_here(&address) => None,
         key => key?,
     };
+    let (own, name) = (config.clone(), application.to_string());
+    // Read again before each message: the person can withdraw it from another window.
+    let permit =
+        move || check(&own, &name).map_err(|error| ModelError::Other(format!("{error:#}")));
     let online = &config.layered.settings.online;
-    Ok(Box::new(OnlineTalk::new(online, key)?))
+    Ok(Box::new(OnlineTalk::new(online, key, Box::new(permit))?))
+}
+
+fn check(config: &Config, application: &str) -> anyhow::Result<()> {
+    if !is_accepted(config, application)? {
+        bail!("the person does not agree to use an online model");
+    }
+    Ok(())
 }
 
 /// Applications that use an online model, with their services.

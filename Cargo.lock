@@ -1956,11 +1956,13 @@ dependencies = [
  "local-assistant-core",
  "minijinja",
  "minijinja-contrib",
+ "reqwest",
  "serde",
  "serde_json",
  "sha2",
  "tempfile",
  "thiserror",
+ "tokio",
  "ureq",
 ]
 

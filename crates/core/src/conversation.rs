@@ -218,6 +218,12 @@ impl Assistant {
         match self.answer(request, &mut Shown(host), stop) {
             Ok(text) => Ok(shown(&text)),
             Err(AssistantError::Stuck(problem)) => Err(AssistantError::Stuck(shown(&problem))),
+            Err(AssistantError::Model(ModelError::Refused)) => {
+                // Kept, this request would make the model refuse the next ones too.
+                self.transcript.messages.truncate(self.request);
+                self.transcript.epoch += 1;
+                Err(ModelError::Refused.into())
+            }
             Err(AssistantError::Model(ModelError::Other(problem))) => {
                 Err(ModelError::Other(shown(&problem)).into())
             }

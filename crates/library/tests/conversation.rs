@@ -25,8 +25,9 @@ enum Line {
     Unreadable,
     Cut(&'static str, Value),
     Full,
+    Refuse,
 }
-use Line::{Call as Do, Cut, Full, Say, Unreadable};
+use Line::{Call as Do, Cut, Full, Refuse, Say, Unreadable};
 
 struct Script {
     lines: VecDeque<Line>,
@@ -61,6 +62,7 @@ impl Talk for Script {
             ),
             Cut(tool, values) => ("", vec![call(tool, values)], End::Cut),
             Full => return Err(ModelError::Full),
+            Refuse => return Err(ModelError::Refused),
         };
         on_text(text);
         Ok(Reply {
@@ -613,4 +615,15 @@ fn a_step_tells_what_is_searched() {
         titles[0].ends_with(": book, Dune") && titles[1].ends_with(": book"),
         "{titles:?}"
     );
+}
+
+#[test]
+fn a_refused_request_does_not_stay_in_the_conversation() {
+    let mut trial = Trial::new(vec![Say("Hello."), Refuse, Say("Yes.")]);
+    trial.ask("Hello").unwrap();
+    assert!(trial.ask("A bad request").is_err());
+    trial.ask("Are you there?").unwrap();
+    let seen = trial.seen.lock().unwrap();
+    let (epoch, messages) = seen.last().unwrap();
+    assert_eq!((*epoch, messages.len()), (1, 3));
 }

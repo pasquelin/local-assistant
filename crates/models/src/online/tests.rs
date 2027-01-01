@@ -1,6 +1,8 @@
 use std::{
     io::{Read, Write},
     net::{TcpListener, TcpStream},
+    sync::mpsc::{Receiver, sync_channel},
+    time::Instant,
 };
 
 use local_assistant_core::roles::ToolCard;
@@ -58,7 +60,7 @@ fn talk(service: Service, address: &str) -> OnlineTalk {
         model: "a-model".into(),
         ..Online::default()
     };
-    OnlineTalk::new(&online, Some("secret".into())).unwrap()
+    OnlineTalk::new(&online, Some("secret".into()), Box::new(|| Ok(()))).unwrap()
 }
 
 fn transcript(messages: Vec<Message>) -> Transcript {
@@ -210,6 +212,7 @@ fn claude_reads_a_conversation_that_another_model_began() {
                 { "type": "tool_result", "tool_use_id": "call_1_0", "content": "first\nunreadable" },
                 { "type": "tool_result", "tool_use_id": "call_1_1", "content": "(no answer)" },
             ]},
+            { "role": "assistant", "content": "(no answer)" },
             { "role": "user", "content": "Speak" },
         ])
     );
@@ -279,7 +282,7 @@ fn each_failure_has_its_reason_and_never_shows_the_key() {
         (
             "401 Unauthorized",
             r#"{"error":{"message":"wrong key secret"}}"#,
-            "the online model refused the key",
+            "the online model refused the key: withdraw the agreement, then give another key",
         ),
         ("302 Found", "", "the online model moved to another address"),
         (
@@ -291,6 +294,16 @@ fn each_failure_has_its_reason_and_never_shows_the_key() {
             "400 Bad Request",
             r#"{"error":{"type":"invalid_request_error","message":"prompt is too long: 9 > 8"}}"#,
             "the conversation is too long for the model",
+        ),
+        (
+            "400 Bad Request",
+            r#"{"error":{"type":"exceed_context_size_error","message":"the request is large"}}"#,
+            "the conversation is too long for the model",
+        ),
+        (
+            "200 OK",
+            "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"refusal\"}}\n\n",
+            "the model refuses this request",
         ),
         (
             "200 OK",
@@ -312,14 +325,24 @@ fn each_failure_has_its_reason_and_never_shows_the_key() {
 }
 
 #[test]
-fn a_stop_does_not_wait_for_a_silent_service() {
+fn a_stop_closes_the_link_of_a_silent_service() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = format!("http://{}", listener.local_addr().unwrap());
     let stop = Stop::default();
     let other = stop.clone();
-    std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(100));
+    let service = std::thread::spawn(move || {
+        let (mut link, _) = listener.accept().unwrap();
+        read(&mut link);
+        link.write_all(b"HTTP/1.1 200 OK\r\n\r\ndata: {\"type\":\"ping\"}\n\n")
+            .unwrap();
         other.stop();
+        link.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        // Zero byte, or an error of the link: the other side left.
+        let end = link.read(&mut [0; 8]);
+        end.map_or_else(
+            |error| error.kind() == std::io::ErrorKind::ConnectionReset,
+            |size| size == 0,
+        )
     });
     let start = Instant::now();
     let own = transcript(vec![Message::Person("Extend".into())]);
@@ -327,6 +350,18 @@ fn a_stop_does_not_wait_for_a_silent_service() {
     let reply = talk.reply(&own, LIMITS, &stop, &mut |_| {}).unwrap();
     assert_eq!(reply.end, End::Stopped);
     assert!(start.elapsed() < Duration::from_secs(2));
+    assert!(service.join().unwrap(), "the link stays open");
+}
+
+#[test]
+fn a_service_without_a_last_word_still_answers() {
+    let body = stream(&[
+        json!({ "choices": [{ "delta": { "content": "Yes" }, "finish_reason": "stop" }] }),
+    ]);
+    let service = serve(vec![("200 OK", body.trim_end().to_string())]);
+    let own = transcript(vec![Message::Person("Extend".into())]);
+    let (reply, _) = ask(&mut talk(Service::OpenAi, &service.address), &own);
+    assert_eq!(reply.unwrap().text, "Yes");
 }
 
 #[test]

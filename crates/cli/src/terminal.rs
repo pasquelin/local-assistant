@@ -242,28 +242,30 @@ fn agreed(config: &Config, application: &str) -> anyhow::Result<bool> {
             "Accept?",
             ["No", "Yes"],
             "Arrows: move · Enter: choose · Escape: no",
-            "Key of the service (empty: none):",
+            [
+                "Key of the service (empty: none):",
+                "Key of the service (empty: keep the present one):",
+            ],
         ),
         Language::Fr => (
             "Accepter ?",
             ["Non", "Oui"],
             "Flèches : se déplacer · Entrée : choisir · Échap : non",
-            "Clé du service (vide : aucune) :",
+            [
+                "Clé du service (vide : aucune) :",
+                "Clé du service (vide : garder l'actuelle) :",
+            ],
         ),
     };
     if menu::one(question, &choices.map(String::from), help, &Stop::default()) != Some(1) {
         return Ok(false);
     }
-    let key = if warning.has_key {
-        None
-    } else {
-        let key = inquire::Password::new(secret).without_confirmation();
-        match key.prompt_skippable()? {
-            None => return Ok(false),
-            key => key,
-        }
+    let secret = secret[usize::from(warning.has_key)];
+    let key = inquire::Password::new(secret).without_confirmation();
+    let Some(key) = key.prompt_skippable()? else {
+        return Ok(false);
     };
-    online::accept(config, application, &warning.address, key.as_deref())?;
+    online::accept(config, application, &warning.address, Some(&key))?;
     Ok(true)
 }
 
