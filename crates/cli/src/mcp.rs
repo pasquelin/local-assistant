@@ -89,7 +89,11 @@ impl Server {
             Self::Command { command, args, env } => {
                 // `npx` is `npx.cmd` there, and the system finds only programs in `.exe`.
                 #[cfg(windows)]
-                let command = &which::which(command)?;
+                let command = {
+                    let places = env.get("PATH").map(Into::into);
+                    let places = places.or_else(|| std::env::var_os("PATH"));
+                    &which::which_in(command, places, std::env::current_dir()?)?
+                };
                 let mut own = tokio::process::Command::new(command);
                 own.args(args).envs(env);
                 let (transport, _) = TokioChildProcess::builder(own)

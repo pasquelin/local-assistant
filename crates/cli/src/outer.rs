@@ -3,7 +3,9 @@
 use std::{
     fs, io,
     path::{Path, PathBuf},
+    pin::Pin,
     sync::{Arc, Mutex},
+    task::{self, Poll},
     time::Duration,
 };
 
@@ -25,15 +27,17 @@ use rmcp::{
     service::{PeerRequestOptions, RequestContext, RunningService, ServiceError},
 };
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 use tokio::{
-    io::{AsyncBufRead, AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
+    io::{
+        AsyncBufRead, AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader, ReadBuf,
+    },
     net::{TcpListener, TcpStream},
     time::{interval, sleep, timeout},
 };
 
 use crate::{
-    acp::{Connection, Remote, WATCH, lock},
+    acp::{Connection, Remote, Turns, WATCH, lock},
     config::{Config, read_json},
     kept,
 };
@@ -42,8 +46,8 @@ use crate::{
 const TOKEN_TIME: Duration = Duration::from_secs(5);
 /// Tells the other assistant that the person still reads the card.
 const WAITING: Duration = Duration::from_secs(5);
-/// Longer than a token, a question and a proof.
-const LINE_LENGTH: u64 = 100;
+/// Longer than a token with the name of an application.
+const LINE_LENGTH: u64 = 10_000;
 
 /// How to reach an open application. Only the user of this session can read the file.
 #[derive(Serialize, Deserialize)]
@@ -57,7 +61,7 @@ struct Door {
 #[derive(Clone)]
 pub struct Person {
     pub link: Connection,
-    pub cards: Arc<Mutex<()>>,
+    pub cards: Arc<Turns>,
     pub has_forms: bool,
 }
 
@@ -66,6 +70,8 @@ pub struct Person {
 struct Serving {
     application: String,
     assistant: Arc<Mutex<Assistant>>,
+    /// The program now serves an application with another name.
+    gone: Stop,
 }
 
 /// What the other assistants use, while the application is open.
@@ -85,10 +91,22 @@ impl Served {
         assistant: Assistant,
         person: Person,
     ) -> anyhow::Result<()> {
-        *lock(&self.serving) = Some(Serving {
-            application: application.to_string(),
-            assistant: Arc::new(Mutex::new(assistant)),
-        });
+        {
+            let mut serving = lock(&self.serving);
+            let former = serving.take();
+            let gone = match former {
+                Some(own) if own.application == application => own.gone,
+                former => {
+                    former.iter().for_each(|own| own.gone.stop());
+                    Stop::default()
+                }
+            };
+            *serving = Some(Serving {
+                application: application.to_string(),
+                assistant: Arc::new(Mutex::new(assistant)),
+                gone,
+            });
+        }
         let mut door = lock(&self.door);
         if door.is_none() {
             let listener = std::net::TcpListener::bind(("127.0.0.1", 0))?;
@@ -172,27 +190,60 @@ async fn talk(link: TcpStream, token: &str, inside: Inside, left: Stop) -> anyho
     output
         .write_all(format!("{}\n", proof(token, &question)).as_bytes())
         .await?;
-    if line(&mut input).await? != token {
+    let given = line(&mut input).await?;
+    let Some(application) = given
+        .strip_prefix(token)
+        .and_then(|name| serde_json::from_str::<String>(name).ok())
+    else {
         bail!("wrong token");
-    }
-    let application = lock(&inside.serving)
-        .as_ref()
-        .map(|own| own.application.clone());
+    };
+    let serving = lock(&inside.serving).clone();
+    let Some(Serving { gone, .. }) = serving.filter(|own| own.application == application) else {
+        bail!("another application is open here");
+    };
+    let input = Ending {
+        input,
+        left: left.clone(),
+    };
     let outer = Outer {
         inside,
-        application: application.unwrap_or_default(),
+        application,
         left: left.clone(),
     };
     let mut service = outer.serve((input, output)).await?;
-    while !left.is_stopped() && !service.is_closed() && !service.is_transport_closed() {
+    while !left.is_stopped() && !gone.is_stopped() && !service.is_closed() {
         sleep(WATCH).await;
     }
+    left.stop();
     service.close().await?;
     Ok(())
 }
 
 fn proof(token: &str, question: &str) -> String {
     digest(&format!("{token} {question}"))
+}
+
+/// Tells at once that the other side left. The library first waits for the calls in progress.
+struct Ending<R> {
+    input: R,
+    left: Stop,
+}
+
+impl<R: AsyncRead + Unpin> AsyncRead for Ending<R> {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        context: &mut task::Context<'_>,
+        buffer: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
+        let before = buffer.filled().len();
+        let done = Pin::new(&mut self.input).poll_read(context, buffer);
+        if let Poll::Ready(own) = &done
+            && (own.is_err() || buffer.filled().len() == before)
+        {
+            self.left.stop();
+        }
+        done
+    }
 }
 
 /// One other assistant, connected.
@@ -217,8 +268,6 @@ impl ServerHandler for Outer {
     ) -> Result<CallToolResponse, ErrorData> {
         let serving = lock(&self.inside.serving).clone();
         let Some(serving) = serving.filter(|own| own.application == self.application) else {
-            // The same program now serves an application with another name.
-            self.left.stop();
             return Ok(said(Err(format!("{} is not open", self.application))));
         };
         let asker = context.peer.peer_info();
@@ -263,6 +312,7 @@ struct Bridge {
     application: String,
     doors: PathBuf,
     link: tokio::sync::Mutex<Option<Arc<Link>>>,
+    left: Stop,
 }
 
 pub async fn connect(config: &Config, application: String) -> anyhow::Result<()> {
@@ -270,8 +320,13 @@ pub async fn connect(config: &Config, application: String) -> anyhow::Result<()>
         application,
         doors: config.doors.clone(),
         link: tokio::sync::Mutex::default(),
+        left: Stop::default(),
     };
-    let stdio = (tokio::io::stdin(), tokio::io::stdout());
+    let input = Ending {
+        input: tokio::io::stdin(),
+        left: bridge.left.clone(),
+    };
+    let stdio = (input, tokio::io::stdout());
     bridge.serve(stdio).await?.waiting().await?;
     Ok(())
 }
@@ -317,7 +372,7 @@ impl Bridge {
                 continue;
             }
             stream
-                .write_all(format!("{}\n", door.token).as_bytes())
+                .write_all(format!("{}{}\n", door.token, json!(self.application)).as_bytes())
                 .await?;
             let asker = asker.clone().unwrap_or_else(|| Implementation::new("", ""));
             let client = ClientConfig::new(ClientCapabilities::default(), asker);
@@ -367,7 +422,11 @@ impl Bridge {
                         _ => bail!("the application closed"),
                     };
                 }
-                () = context.ct.cancelled() => {
+                () = async {
+                    while !context.ct.is_cancelled() && !self.left.is_stopped() {
+                        sleep(WATCH).await;
+                    }
+                } => {
                     asked.cancel(None).await?;
                     bail!("cancelled");
                 }

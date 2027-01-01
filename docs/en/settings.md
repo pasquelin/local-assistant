@@ -15,7 +15,7 @@ From weakest to strongest:
 
 `local-assistant settings` shows the place of the file, each value and where it comes from.
 
-The variable `LOCAL_ASSISTANT_FOLDER` puts all the files of the program in one folder: settings, conversations, log, and models if `models.folder` is absent. A trial then touches nothing else.
+The variable `LOCAL_ASSISTANT_FOLDER` puts all the files of the program in one folder: settings, conversations, log, and models if `models.folder` is absent. Only the key of an online service stays in the protected storage of the system.
 
 ```json
 {

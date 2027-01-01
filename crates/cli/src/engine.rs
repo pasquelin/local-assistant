@@ -206,7 +206,9 @@ pub fn switch(
             ONLINE => online::open(config, application),
             _ => {
                 let model = config.catalog.get(id)?;
-                room::check(std::iter::once(model))?;
+                let mut settings = config.layered.settings.clone();
+                settings.models.conversation = id.to_string();
+                room::check(Chosen::new(&config.catalog, &settings)?.all())?;
                 open_talk(config, model)
             }
         };

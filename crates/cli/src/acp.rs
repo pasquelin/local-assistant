@@ -3,7 +3,7 @@
 use std::{
     collections::{BTreeMap, HashMap},
     sync::{
-        Arc, Mutex, MutexGuard, PoisonError, TryLockError,
+        Arc, Mutex, MutexGuard, PoisonError,
         atomic::{AtomicBool, Ordering},
     },
     time::Duration,
@@ -233,7 +233,7 @@ struct Service {
     session: Mutex<Option<Arc<Session>>>,
     /// Models without a conversation, ready for the next one.
     opened: Mutex<Opened>,
-    cards: Arc<Mutex<()>>,
+    cards: Arc<Turns>,
     served: Served,
     has_forms: AtomicBool,
     downloads: Mutex<HashMap<String, Stop>>,
@@ -743,11 +743,15 @@ fn server_of(server: McpServer) -> Option<(String, Server)> {
     }
 }
 
+/// Gives the turns in the order of the requests: the conversation does not wait for all the cards
+/// of another assistant.
+pub type Turns = tokio::sync::Mutex<()>;
+
 /// The person, behind the application.
 pub struct Remote<'a> {
     link: &'a Connection,
     /// Taken while a card is open: the person reads one card at a time.
-    cards: &'a Mutex<()>,
+    cards: &'a Turns,
     id: SessionId,
     servers: Option<&'a Servers>,
     stop: Stop,
@@ -807,7 +811,7 @@ impl<'a> Remote<'a> {
     /// The person, for another assistant than the one of the application.
     pub fn outer(
         link: &'a Connection,
-        cards: &'a Mutex<()>,
+        cards: &'a Turns,
         stop: Stop,
         has_forms: bool,
         language: Language,
@@ -842,19 +846,7 @@ impl Remote<'_> {
 
     /// Shows a card, after the end of the one that is open.
     fn card<R: JsonRpcRequest>(&self, request: R) -> Result<R::Response, Error> {
-        let _turn = loop {
-            match self.cards.try_lock() {
-                Ok(turn) => break turn,
-                Err(TryLockError::Poisoned(turn)) => break turn.into_inner(),
-                Err(TryLockError::WouldBlock) if self.stop.is_stopped() => {
-                    return Err(refused("stopped"));
-                }
-                Err(TryLockError::WouldBlock) => std::thread::sleep(WATCH),
-            }
-        };
-        if self.stop.is_stopped() {
-            return Err(refused("stopped"));
-        }
+        let _turn = self.wait(async { Ok(self.cards.lock().await) })?;
         let reply = self.wait(self.link.send_request(request).block_task());
         if self.servers.is_none() && self.stop.is_stopped() {
             // The other assistant left, or no longer waits. The application knows the stops of its own requests.
@@ -932,7 +924,7 @@ impl Host for Remote<'_> {
         let answer = Handle::current()
             .block_on(self.link.send_request(request).block_task())
             .map_err(|error| {
-                format!("{error}. A change may be done: read before you do it again")
+                format!("{error}. If it was a change, it may be done: read before you do it again")
             })?;
         if answer.is_error {
             Err(answer.text)

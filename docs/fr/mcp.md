@@ -87,6 +87,7 @@ L'autre assistant reçoit trois outils. Leurs noms sont toujours en anglais.
 | Les actions viennent avec la première session de l'application, et s'arrêtent à sa fermeture | Rien ne reste ouvert à l'insu de la personne |
 | Si l'autre assistant part ou annule, la carte se ferme | Un oui tardif ne doit rien modifier |
 | La personne lit une carte à la fois, celles de la conversation comprises | Une carte qui attend son tour n'est pas perdue |
+| Les appels de tous les autres assistants passent un par un | Une lecture peut attendre la fin d'une carte |
 | `act` refuse un identifiant qu'aucune lecture n'a donné | Un identifiant inventé n'arrive jamais à l'application |
 
 Si l'application est fermée, l'autre assistant lit un message qui demande de l'ouvrir. Il retrouve l'application à l'appel suivant. Si deux applications ouvertes ont le même nom, la dernière ouverte répond.

@@ -5,7 +5,7 @@ use std::{
     io::{BufRead, BufReader, Write},
     path::Path,
     process::{Child, ChildStdin, ChildStdout, Command, Stdio},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use serde_json::{Value, json};
@@ -56,7 +56,7 @@ fn open(program: &mut Program) {
 
 struct Other {
     child: Child,
-    input: ChildStdin,
+    input: Option<ChildStdin>,
     output: BufReader<ChildStdout>,
     count: u64,
 }
@@ -70,7 +70,7 @@ impl Other {
             .stdout(Stdio::piped())
             .spawn()
             .unwrap();
-        let input = child.stdin.take().unwrap();
+        let input = child.stdin.take();
         let output = BufReader::new(child.stdout.take().unwrap());
         let mut own = Self {
             child,
@@ -89,14 +89,14 @@ impl Other {
 
     fn tell(&mut self, method: &str, params: Value) {
         let message = json!({ "jsonrpc": "2.0", "method": method, "params": params });
-        writeln!(self.input, "{message}").unwrap();
+        writeln!(self.input.as_ref().unwrap(), "{message}").unwrap();
     }
 
     fn send(&mut self, method: &str, params: Value) {
         self.count += 1;
         let message =
             json!({ "jsonrpc": "2.0", "id": self.count, "method": method, "params": params });
-        writeln!(self.input, "{message}").unwrap();
+        writeln!(self.input.as_ref().unwrap(), "{message}").unwrap();
     }
 
     fn call(&mut self, tool: &str, values: Value) {
@@ -207,17 +207,24 @@ fn a_card_that_nobody_waits_for_closes_and_changes_nothing() {
     let mut program = application(home.path());
     let mut other = Other::start(home.path());
     read(&mut program, &mut other);
-    for is_cancelled in [true, false] {
+    for end in ["cancelled", "killed", "closed"] {
         other.call("act", extend(10));
         let card = until(&mut program, CARD);
-        if is_cancelled {
-            let id = other.count;
-            other.tell("notifications/cancelled", json!({ "requestId": id }));
-        } else {
-            drop(std::mem::replace(&mut other, Other::start(home.path())));
+        let start = Instant::now();
+        match end {
+            "cancelled" => {
+                let id = other.count;
+                other.tell("notifications/cancelled", json!({ "requestId": id }));
+            }
+            "killed" => other.child.kill().unwrap(),
+            _ => drop(other.input.take()),
         }
         until(&mut program, "_local-assistant/card-closed");
+        assert!(start.elapsed() < Duration::from_secs(1), "{end}");
         answer_card(&mut program, &card, "accept");
+        if end != "cancelled" {
+            other = Other::start(home.path());
+        }
     }
     // No change ran: the next action is this read.
     other.call("read", json!({ "action": "list_loans" }));

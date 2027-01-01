@@ -87,6 +87,7 @@ The other assistant receives three tools. Their names are always in English.
 | The actions come with the first session of the application, and stop when it closes | Nothing stays open behind the person |
 | If the other assistant leaves or cancels, the card closes | A late yes must change nothing |
 | The person reads one card at a time, those of the conversation included | A card that waits for its turn is not lost |
+| The calls of all the other assistants run one at a time | A read can wait for the end of a card |
 | `act` refuses an identifier that no read gave | An invented identifier never reaches the application |
 
 If the application is closed, the other assistant reads a message that asks to open it. It finds the application again at the next call. If two open applications have the same name, the last one opened answers.
