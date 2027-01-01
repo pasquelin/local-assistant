@@ -5,6 +5,7 @@ mod bench;
 mod config;
 mod desk;
 mod engine;
+mod kept;
 mod mcp;
 mod menu;
 mod online;
@@ -39,6 +40,9 @@ struct Common {
 struct TalkOptions {
     /// Answers this request, then stops
     request: Option<String>,
+    /// Continues a kept conversation
+    #[arg(long, value_name = "CONVERSATION")]
+    resume: Option<String>,
     /// Description of the application: name, purpose, vocabulary, documents
     #[arg(long, value_name = "FILE")]
     application: Option<PathBuf>,
@@ -69,6 +73,11 @@ enum Action {
         #[command(subcommand)]
         action: Option<McpAction>,
     },
+    /// Shows or deletes the kept conversations
+    Conversations {
+        #[command(subcommand)]
+        action: Option<ConversationAction>,
+    },
     /// Shows the applications that use an online model
     Online {
         #[command(subcommand)]
@@ -94,6 +103,15 @@ enum ModelAction {
     Download { models: Vec<String> },
     /// Deletes a model from this computer
     Remove { model: String },
+}
+
+#[derive(Subcommand)]
+enum ConversationAction {
+    /// Deletes the given conversations
+    Delete {
+        #[arg(required = true)]
+        conversations: Vec<String>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -148,6 +166,7 @@ async fn run() -> anyhow::Result<()> {
                     application,
                 }) => terminal::search(&config, &request, application.as_deref()),
                 Some(Action::Mcp { action }) => terminal::mcp(&config, action),
+                Some(Action::Conversations { action }) => terminal::conversations(&config, action),
                 Some(Action::Online { action }) => terminal::online(&config, action),
                 Some(Action::Settings) => terminal::settings(&config),
                 Some(Action::Bench { sets, details }) => bench::run(&config, &sets, details),

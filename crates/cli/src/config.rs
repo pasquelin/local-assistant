@@ -24,6 +24,8 @@ pub struct Config {
     pub servers_file: PathBuf,
     /// Online services that the person accepted.
     pub agreements_file: PathBuf,
+    /// Conversations that the person keeps.
+    pub conversations: PathBuf,
     /// Vectors already computed.
     pub cache: PathBuf,
 }
@@ -92,6 +94,7 @@ impl Config {
             store: Store::new(folder),
             servers_file: folders.config_dir().join("mcp.json"),
             agreements_file: folders.config_dir().join("online.json"),
+            conversations: folders.data_local_dir().join("conversations"),
             cache: folders.cache_dir().to_path_buf(),
             settings_file,
             layered,

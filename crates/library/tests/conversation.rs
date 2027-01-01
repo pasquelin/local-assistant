@@ -9,7 +9,7 @@ use std::{
 use local_assistant_core::{
     Approval, ApprovalReply, Assistant, AssistantError, Event, Host, Language, ModelError,
     Question, Settings, Stop, Talk,
-    conversation::Models,
+    conversation::{Kept, Models, Said},
     roles::{Call, End, Limits, Message, Reply, Transcript},
     settings::Consent,
     values::Values,
@@ -636,4 +636,30 @@ fn a_refused_request_does_not_stay_in_the_conversation() {
     // The actions are described again, because the first description left with the refusal.
     assert_eq!(last(2), (1, 3, false));
     assert_eq!(last(3), (1, 5, true));
+}
+
+#[test]
+fn a_kept_conversation_continues_with_what_it_had_read() {
+    let mut first = Trial::new(vec![loans(), Say("Dune is late.")]);
+    first.ask("Which loans?").unwrap();
+    let kept = first.assistant.kept();
+    assert_eq!(
+        kept.said,
+        [
+            Said::Person("Which loans?".into()),
+            Said::Assistant("Dune is late.".into())
+        ]
+    );
+    // As it comes back from a file.
+    let kept = serde_json::from_value(json!(kept)).unwrap();
+
+    let mut second = Trial::new(vec![extend(json!(10)), Say("Done.")]);
+    second.assistant.resume(kept).unwrap();
+    second.ask("Extend it").unwrap();
+    assert_eq!(second.desk.cards.len(), 1, "{}", second.told());
+    let seen = second.seen.lock().unwrap();
+    assert_eq!(seen[0].1.len(), 5);
+    drop(seen);
+    second.assistant.clear().unwrap();
+    assert_eq!(second.assistant.kept(), Kept::default());
 }

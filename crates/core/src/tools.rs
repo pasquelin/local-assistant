@@ -167,6 +167,11 @@ impl Toolbox {
         self.cards.clear();
     }
 
+    /// Learns from a former conversation.
+    pub fn learn(&mut self, text: &str) {
+        self.memory.learn(text);
+    }
+
     /// A new request of the person: they can ask for the same change again.
     pub fn begin(&mut self, request: &str) {
         self.done.clear();

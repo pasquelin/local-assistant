@@ -1,7 +1,7 @@
 //! The loop between the person, the model and the application.
 use std::collections::HashMap;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::{
@@ -109,6 +109,23 @@ pub struct SharedMeaning {
     pub documents: Box<dyn Meaning + Send>,
 }
 
+/// What the person wrote, or what the assistant answered.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "who", content = "text", rename_all = "camelCase")]
+pub enum Said {
+    Person(String),
+    Assistant(String),
+}
+
+/// All that a conversation needs to continue later.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Kept {
+    /// For the person: never forgotten, without the cards of the actions.
+    pub said: Vec<Said>,
+    /// For the model.
+    pub messages: Vec<Message>,
+}
+
 pub struct Assistant {
     talk: Box<dyn Talk + Send>,
     tools: Toolbox,
@@ -120,6 +137,7 @@ pub struct Assistant {
     whole: String,
     /// A model answers. Not after a change of model that failed, nor after the end.
     is_open: bool,
+    said: Vec<Said>,
 }
 
 impl Assistant {
@@ -153,6 +171,7 @@ impl Assistant {
             request: 0,
             whole: String::new(),
             is_open: true,
+            said: Vec::new(),
         };
         assistant.transcript.rules = assistant.rules(language);
         assistant.transcript.tools = assistant.tools.cards();
@@ -171,8 +190,27 @@ impl Assistant {
 
     /// Starts a new conversation with the same models.
     pub fn clear(&mut self) -> Result<(), ModelError> {
+        self.resume(Kept::default())
+    }
+
+    pub fn kept(&self) -> Kept {
+        Kept {
+            said: self.said.clone(),
+            messages: self.transcript.messages.clone(),
+        }
+    }
+
+    /// Continues a former conversation. The actions already done then can be done again.
+    pub fn resume(&mut self, kept: Kept) -> Result<(), ModelError> {
         self.tools.clear();
-        self.transcript.messages.clear();
+        // The identifiers already read stay known: they are not invented.
+        for message in &kept.messages {
+            if let Message::Person(text) | Message::Tool { text, .. } = message {
+                self.tools.learn(text);
+            }
+        }
+        self.transcript.messages = kept.messages;
+        self.said = kept.said;
         self.request = 0;
         self.transcript.epoch += 1;
         self.talk.prepare(&self.transcript)
@@ -215,8 +253,13 @@ impl Assistant {
         host: &mut dyn Host,
         stop: &Stop,
     ) -> Result<String, AssistantError> {
+        self.said.push(Said::Person(request.to_string()));
         match self.answer(request, &mut Shown(host), stop) {
-            Ok(text) => Ok(shown(&text)),
+            Ok(text) => {
+                let text = shown(&text);
+                self.said.push(Said::Assistant(text.clone()));
+                Ok(text)
+            }
             Err(AssistantError::Stuck(problem)) => Err(AssistantError::Stuck(shown(&problem))),
             Err(AssistantError::Model(ModelError::Refused)) => {
                 // Kept, this request would make the model refuse the next ones too.

@@ -1,0 +1,155 @@
+//! Conversations that the person keeps after closing. Their files never leave the computer.
+use std::{
+    fs,
+    io::{self, Write},
+    path::{Path, PathBuf},
+};
+
+use anyhow::{Context, bail};
+use jiff::Timestamp;
+use local_assistant_core::conversation::{Kept, Said};
+use serde::{Deserialize, Serialize};
+
+use crate::config::Config;
+
+const TITLE_LENGTH: usize = 80;
+
+#[derive(Serialize, Deserialize)]
+struct File {
+    application: String,
+    title: String,
+    changed: Timestamp,
+    conversation: Kept,
+}
+
+pub struct Summary {
+    pub id: String,
+    /// Absent: the file is damaged.
+    pub about: Option<About>,
+}
+
+pub struct About {
+    pub application: String,
+    pub title: String,
+    pub changed: Timestamp,
+}
+
+/// A new name for each conversation. The oldest comes first in the folder.
+pub fn new_id() -> String {
+    format!(
+        "{}-{}",
+        Timestamp::now().as_microsecond(),
+        std::process::id()
+    )
+}
+
+/// An identifier comes from an application: it must not name another file.
+fn file(config: &Config, id: &str) -> anyhow::Result<PathBuf> {
+    let is_right = !id.is_empty()
+        && id
+            .bytes()
+            .all(|letter| letter.is_ascii_alphanumeric() || letter == b'-');
+    if !is_right {
+        bail!("no conversation has the name {id}");
+    }
+    Ok(config.conversations.join(format!("{id}.json")))
+}
+
+/// Keeps the conversation, if the settings ask for it. Without a word, there is nothing to keep.
+pub fn save(
+    config: &Config,
+    id: &str,
+    application: &str,
+    conversation: Kept,
+) -> anyhow::Result<()> {
+    if !config.layered.settings.conversation.keep {
+        return Ok(());
+    }
+    let Some(Said::Person(first)) = conversation.said.first() else {
+        return Ok(());
+    };
+    let file = file(config, id)?;
+    let own = File {
+        application: application.to_string(),
+        title: first.chars().take(TITLE_LENGTH).collect(),
+        changed: Timestamp::now(),
+        conversation,
+    };
+    write(&file, &serde_json::to_vec(&own)?)
+        .with_context(|| format!("{} cannot be written", file.display()))
+}
+
+/// Writes beside, then takes the place: a stop in the middle keeps the former file.
+fn write(file: &Path, content: &[u8]) -> io::Result<()> {
+    let beside = file.with_extension("new");
+    let mut folder = fs::DirBuilder::new();
+    folder.recursive(true);
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    // Only the person reads them. On Windows, their folder is already closed to the others.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+        folder.mode(0o700);
+        options.mode(0o600);
+    }
+    if let Some(parent) = file.parent() {
+        folder.create(parent)?;
+    }
+    options.open(&beside)?.write_all(content)?;
+    fs::rename(beside, file)
+}
+
+fn read(file: &Path) -> anyhow::Result<File> {
+    let text = fs::read(file)?;
+    serde_json::from_slice(&text).context("this conversation is damaged")
+}
+
+/// The most recent first.
+pub fn list(config: &Config) -> anyhow::Result<Vec<Summary>> {
+    let entries = match fs::read_dir(&config.conversations) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error.into()),
+    };
+    let mut all = Vec::new();
+    for entry in entries {
+        let path = entry?.path();
+        let name = path.file_stem().and_then(|name| name.to_str());
+        let (Some(id), true) = (name, path.extension().is_some_and(|end| end == "json")) else {
+            continue;
+        };
+        all.push(Summary {
+            id: id.to_string(),
+            about: read(&path).ok().map(|own| About {
+                application: own.application,
+                title: own.title,
+                changed: own.changed,
+            }),
+        });
+    }
+    all.sort_by_key(|own| std::cmp::Reverse(own.about.as_ref().map(|about| about.changed)));
+    Ok(all)
+}
+
+/// A conversation holds data of its application: another one cannot read it.
+pub fn open(config: &Config, id: &str, application: &str) -> anyhow::Result<Kept> {
+    let file = file(config, id)?;
+    if !file.exists() {
+        bail!("no conversation has the name {id}");
+    }
+    let own = read(&file)?;
+    if own.application != application {
+        bail!("this conversation belongs to another application");
+    }
+    Ok(own.conversation)
+}
+
+pub fn delete(config: &Config, id: &str) -> anyhow::Result<()> {
+    match fs::remove_file(file(config, id)?) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            bail!("no conversation has the name {id}")
+        }
+        done => Ok(done?),
+    }
+}

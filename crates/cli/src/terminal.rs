@@ -8,7 +8,8 @@ use std::{
 
 use anyhow::{Context, bail};
 use local_assistant_core::{
-    Application, Assistant, AssistantError, Language, Stop, settings::ONLINE, shown, values::Values,
+    Application, Assistant, AssistantError, Language, Stop, conversation::Said, settings::ONLINE,
+    shown, values::Values,
 };
 use local_assistant_library::{Library, application as library};
 use local_assistant_models::ModelCard;
@@ -17,10 +18,11 @@ use serde_json::{Value, json};
 use tokio::runtime::Handle;
 
 use crate::{
-    McpAction, ModelAction, OnlineAction, TalkOptions,
+    ConversationAction, McpAction, ModelAction, OnlineAction, TalkOptions,
     config::{Config, read_json},
     desk::{Runner, Script, Terminal, on_one_line},
     engine::{self, Chosen, Opened},
+    kept,
     mcp::{self, Connected, Server, Servers, servers_in},
     menu, online,
 };
@@ -124,6 +126,11 @@ pub fn talk(config: &Config, options: TalkOptions) -> anyhow::Result<()> {
         bail!("the online model is not accepted: nothing was sent");
     }
     let mut assistant = opened.join(config, application)?;
+    let mut id = kept::new_id();
+    if let Some(own) = &options.resume {
+        assistant.resume(kept::open(config, own, &name)?)?;
+        id.clone_from(own);
+    }
     if options.json {
         let mut script = Script {
             runner: &mut tools,
@@ -135,11 +142,14 @@ pub fn talk(config: &Config, options: TalkOptions) -> anyhow::Result<()> {
             Ok(text) => json!({ "type": "answer", "value": text }),
             Err(error) => json!({ "type": "error", "value": error.to_string() }),
         });
+        kept::save(config, &id, &name, assistant.kept())?;
         answer?;
         return Ok(());
     }
     if let Some(request) = options.request {
-        answer(config, &mut assistant, &mut tools, &request)?;
+        let answer = answer(config, &mut assistant, &mut tools, &request);
+        kept::save(config, &id, &name, assistant.kept())?;
+        answer?;
         return Ok(());
     }
     println!(
@@ -155,11 +165,17 @@ pub fn talk(config: &Config, options: TalkOptions) -> anyhow::Result<()> {
                 // Kept in memory only: nothing is written on the computer.
                 editor.add_history_entry(line.as_str())?;
                 let done = match line.trim().strip_prefix('/') {
+                    Some("new") => {
+                        id = kept::new_id();
+                        begin(config, &mut assistant)
+                    }
+                    Some("conversations") => resume(config, &name, &mut assistant, &mut id),
                     Some(line) => command(config, &name, &mut assistant, &mut model, line),
                     None => match answer(config, &mut assistant, &mut tools, line.trim()) {
                         Ok(_) | Err(AssistantError::Stopped) => Ok(()),
                         Err(error) => Err(error.into()),
-                    },
+                    }
+                    .and(kept::save(config, &id, &name, assistant.kept())),
                 };
                 if let Err(error) = done {
                     eprintln!("{}", shown(&format!("{error:#}")));
@@ -199,7 +215,8 @@ fn answer(
 }
 
 const COMMANDS: &str = "/model  changes the conversation model
-/new  erases the conversation
+/new  begins another conversation, and erases this one if it is not kept
+/conversations  continues a kept conversation
 /settings  shows the settings
 /help  shows this list";
 
@@ -214,11 +231,6 @@ fn command(
     let (name, value) = line.split_once(' ').unwrap_or((line, ""));
     match name {
         "model" => change_model(config, application, assistant, model, value.trim()),
-        "new" => {
-            assistant.clear()?;
-            println!("The conversation is erased.");
-            Ok(())
-        }
         "settings" => settings(config),
         _ => {
             println!("{COMMANDS}");
@@ -267,6 +279,82 @@ fn agreed(config: &Config, application: &str) -> anyhow::Result<bool> {
     };
     online::accept(config, application, &warning.address, Some(&key))?;
     Ok(true)
+}
+
+fn begin(config: &Config, assistant: &mut Assistant) -> anyhow::Result<()> {
+    assistant.clear()?;
+    println!(
+        "{}",
+        if config.layered.settings.conversation.keep {
+            "The conversation is kept. Another one begins."
+        } else {
+            "The conversation is erased."
+        }
+    );
+    Ok(())
+}
+
+/// The person chooses a conversation of this application, and reads it again.
+fn resume(
+    config: &Config,
+    application: &str,
+    assistant: &mut Assistant,
+    id: &mut String,
+) -> anyhow::Result<()> {
+    let all: Vec<_> = kept::list(config)?
+        .into_iter()
+        .filter(|own| {
+            let about = own.about.as_ref();
+            about.is_some_and(|about| about.application == application)
+        })
+        .collect();
+    let lines: Vec<_> = all.iter().map(summary).collect();
+    if lines.is_empty() {
+        println!("No conversation is kept (setting conversation.keep).");
+        return Ok(());
+    }
+    if !menu::is_possible() {
+        println!("{}", lines.join("\n"));
+        return Ok(());
+    }
+    let help = "Arrows: move · Enter: choose · Escape: stay here";
+    let Some(index) = menu::one("Conversation", &lines, help, &Stop::default()) else {
+        return Ok(());
+    };
+    let conversation = kept::open(config, &all[index].id, application)?;
+    for said in &conversation.said {
+        match said {
+            Said::Person(text) => println!("> {}", shown(text)),
+            Said::Assistant(text) => println!("{}\n", shown(text)),
+        }
+    }
+    assistant.resume(conversation)?;
+    id.clone_from(&all[index].id);
+    Ok(())
+}
+
+fn summary(own: &kept::Summary) -> String {
+    let text = own.about.as_ref().map_or_else(
+        || "damaged".to_string(),
+        |about| {
+            let day = about.changed.strftime("%Y-%m-%d %H:%M");
+            format!("{day} — {}: {}", about.application, about.title)
+        },
+    );
+    on_one_line(&format!("{} — {text}", own.id))
+}
+
+pub fn conversations(config: &Config, action: Option<ConversationAction>) -> anyhow::Result<()> {
+    if let Some(ConversationAction::Delete { conversations }) = action {
+        for id in conversations {
+            kept::delete(config, &id)?;
+        }
+        return Ok(());
+    }
+    for own in kept::list(config)? {
+        println!("{}", summary(&own));
+    }
+    Ok(())
 }
 
 /// Applications that use an online model. The person can withdraw each agreement.

@@ -1,4 +1,4 @@
-//! The real program, an application, and a false online service.
+//! The real program, an application, and a false online service in the place of a model.
 #![allow(clippy::unwrap_used, reason = "helpers of tests")]
 
 use std::{
@@ -228,4 +228,117 @@ fn the_agreement_is_read_again_before_each_message() {
     );
     assert!(answer["error"].is_object(), "{answer}");
     assert_eq!(count.load(Ordering::SeqCst), 0);
+}
+
+fn kept_settings(address: &str) -> Value {
+    let mut own = settings(address, true);
+    own["conversation"] = json!({ "keep": true });
+    own
+}
+
+/// Agrees, opens, and asks. Gives the conversation.
+fn talk(program: &mut Program, address: &str, request: &str) -> String {
+    let own = json!({ "application": "Library", "address": address });
+    program.ask("_local-assistant/online/accept", own);
+    let opened = program.open();
+    let id = opened["result"]["sessionId"].as_str().unwrap().to_string();
+    let prompt = json!([{ "type": "text", "text": request }]);
+    let params = json!({ "sessionId": id, "prompt": prompt });
+    let (answer, _) = program.ask("session/prompt", params);
+    assert_eq!(answer["result"]["stopReason"], "end_turn", "{answer}");
+    id
+}
+
+fn files(folder: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let mut all = Vec::new();
+    for entry in std::fs::read_dir(folder).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            all.extend(files(&path));
+        } else {
+            all.push(path);
+        }
+    }
+    all
+}
+
+#[test]
+fn a_conversation_leaves_no_file_by_default() {
+    let home = tempfile::tempdir().unwrap();
+    let (address, _) = service();
+    let mut program = Program::start(home.path(), Some(&settings(&address, true)));
+    talk(&mut program, &address, "a rare word: okapi");
+    drop(program);
+    for file in files(home.path()) {
+        let text = String::from_utf8_lossy(&std::fs::read(&file).unwrap()).to_string();
+        assert!(!text.contains("okapi"), "{}", file.display());
+    }
+}
+
+#[test]
+fn a_kept_conversation_is_listed_continued_and_deleted() {
+    let home = tempfile::tempdir().unwrap();
+    let (address, _) = service();
+    let own = kept_settings(&address);
+    let id = talk(
+        &mut Program::start(home.path(), Some(&own)),
+        &address,
+        "Good morning",
+    );
+    let file = files(home.path())
+        .into_iter()
+        .find(|file| file.to_string_lossy().contains(&id))
+        .unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&file).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+    // A damaged file beside does not block the others.
+    std::fs::write(file.with_file_name("broken.json"), "{").unwrap();
+
+    let mut program = Program::start(home.path(), Some(&own));
+    let list = |program: &mut Program, name: &str| {
+        let params = json!({ "_meta": { "local-assistant/name": name } });
+        program.ask("session/list", params).0["result"]["sessions"].clone()
+    };
+    let all = list(&mut program, "Library");
+    assert_eq!(
+        (all.as_array().unwrap().len(), &all[0]["sessionId"]),
+        (1, &json!(id))
+    );
+    assert_eq!(all[0]["title"], "Good morning");
+    assert_eq!(list(&mut program, "Another"), json!([]));
+
+    let load = |name: &str, id: &str| {
+        let meta = json!({ "local-assistant/application": { "name": name, "actions": [] } });
+        json!({ "sessionId": id, "cwd": "/", "mcpServers": [], "_meta": meta })
+    };
+    for (name, id) in [
+        ("Library", "broken"),
+        ("Library", "../settings"),
+        ("Another", &id),
+    ] {
+        let (refused, _) = program.ask("session/load", load(name, id));
+        assert!(refused["error"].is_object(), "{name} {id}: {refused}");
+    }
+    let (loaded, said) = program.ask("session/load", load("Library", &id));
+    assert!(loaded["result"].is_object(), "{loaded}");
+    let said: Vec<_> = said
+        .iter()
+        .map(|own| &own["params"]["update"])
+        .map(|own| (own["sessionUpdate"].clone(), own["content"]["text"].clone()))
+        .collect();
+    assert_eq!(
+        said,
+        [
+            (json!("user_message_chunk"), json!("Good morning")),
+            (json!("agent_message_chunk"), json!("Hello")),
+        ]
+    );
+    let (deleted, _) = program.ask("session/delete", json!({ "sessionId": id }));
+    assert!(deleted["result"].is_object(), "{deleted}");
+    assert!(!file.exists());
+    assert_eq!(list(&mut program, "Library"), json!([]));
 }

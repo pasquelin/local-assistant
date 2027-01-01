@@ -95,6 +95,8 @@ fn whole() -> f32 {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct Conversation {
+    /// The person finds the conversation again after closing. Its file stays on the computer.
+    pub keep: bool,
     pub reasoning_tokens: usize,
     pub context_tokens: u32,
     /// Text written by the model for the whole request, all steps included.
@@ -137,6 +139,7 @@ impl Default for Models {
 impl Default for Conversation {
     fn default() -> Self {
         Self {
+            keep: false,
             reasoning_tokens: 100,
             context_tokens: 16_384,
             turn_tokens: 3_000,
