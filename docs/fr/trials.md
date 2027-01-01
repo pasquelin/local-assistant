@@ -93,3 +93,32 @@ Mesuré sur un Mac à puce M2 Max avec 96 Go, avec les modèles par défaut et u
 - Deux applications avec des modèles différents ne les partagent pas : compte chaque fichier.
 - Toute la mémoire revient quand le programme se ferme. Une application peut fermer son assistant quand personne ne s'en sert.
 - Le partage est mesuré sur macOS seulement.
+
+## 6. Un modèle dans une page web
+
+**Résultat : non.** Les modèles assez petits pour une page ne comprennent pas assez de demandes. Le modèle par défaut les comprend, mais il est trop lent et trop lourd pour une page. Une page utilise [le service sur l'ordinateur](protocol.md#avec-une-page-web).
+
+Le même moteur a mesuré deux modèles plus petits avec les demandes de réglage, sur une machine Linux sans carte graphique.
+
+| Modèle | Anglais | Français | Premier téléchargement, avec le modèle de recherche |
+|---|---|---|---|
+| Qwen3.5 0.8B | 10 sur 22 | 3 sur 22 | 0,8 Go |
+| Qwen3.5 2B | 7 sur 22 | 13 sur 22 | 1,6 Go |
+| Qwen3.5 4B, par défaut | 22 sur 22 | 21 sur 22 | 3,1 Go |
+
+La vitesse est mesurée avec le même llama.cpp, construit pour WebAssembly (mémoire 64 bits, SIMD, 4 fils) et lancé par Node.js sur un Mac occupé à puce M2 Max.
+
+| Fichier du modèle | Voie | Lit | Écrit |
+|---|---|---|---|
+| 0.6B, 0,6 Go | WebAssembly | 77 à 83 jetons/s | 30 à 57 jetons/s |
+| 0.6B, 0,6 Go | Programme, processeur seul | 490 à 640 jetons/s | 52 à 102 jetons/s |
+| 4B, 2,7 Go | WebAssembly | 9,5 jetons/s | 6,3 jetons/s |
+| 4B, 2,7 Go | Programme, carte graphique | 754 jetons/s | 61 jetons/s |
+
+- Chaque petit modèle est mesuré une seule fois, avec les consignes réglées pour le modèle 4B.
+- Le plus long texte que le moteur lit en une fois a environ 1 400 jetons. À 9,5 jetons/s, le modèle 4B demande plus de deux minutes pour le lire.
+- Le fichier 0.6B a pris 1,15 Go de mémoire dans WebAssembly. Le moteur lui-même ajoute 5,5 Mo au téléchargement.
+- WebGPU n'est pas essayé. Il change la vitesse, pas la justesse d'un petit modèle, et le modèle 4B garde son téléchargement de 3,1 Go.
+- Aucun vrai navigateur n'est mesuré. Les fils exigent aussi que le site envoie deux en-têtes particuliers (COOP et COEP).
+
+Refais l'essai quand un modèle de moins de 1 Go réussit les demandes de réglage.

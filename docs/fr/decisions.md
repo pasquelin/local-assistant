@@ -19,7 +19,7 @@
 | Interface | Fournie par chaque application |
 | Cibles | Terminal, Electron, Rust ; page web si possible |
 | Protocole | ACP version 1, prouvé par un essai |
-| Page web | Service sur l'ordinateur d'abord, puis un essai de WebAssembly |
+| Page web | Service sur l'ordinateur. L'[essai d'un modèle dans la page](trials.md#6-un-modèle-dans-une-page-web) a donné non |
 | SDK | TypeScript, Rust, Python, C#, puis Java et Kotlin |
 | Serveurs MCP | L'application donne la liste ; elle peut permettre à la personne d'en ajouter |
 | Première étape | Terminal et Electron ensemble |
@@ -43,5 +43,4 @@ Chaque ligne donne une recommandation. Aucune n'est encore acceptée.
 
 Les premiers essais ont réussi : voir les [essais techniques](trials.md). Ces risques restent :
 
-1. La qualité et la vitesse d'un petit modèle dans une page, avec WebAssembly ou WebGPU.
-2. Le programme sur Windows et Linux.
+1. Le programme sur Windows et Linux.

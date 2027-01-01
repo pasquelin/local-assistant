@@ -39,7 +39,7 @@ Il fonctionne comme un agent de code dans un terminal, avec deux différences. I
 | Terminal | Une commande, pour essayer et mesurer sans application | Fonctionne |
 | Electron | Un processus à part, relié à la fenêtre | Fonctionne |
 | Rust, Tauri | Un programme livré avec l'application, ou le moteur comme bibliothèque | Rust fonctionne, Tauri à essayer |
-| Page web | Un service sur l'ordinateur ; WebAssembly à essayer | Marche sur le même ordinateur |
+| Page web | Un service sur l'ordinateur | Marche sur le même ordinateur |
 | Autres langages | De petits SDK sur un protocole commun | TypeScript, Rust, Python, C#, Java et Kotlin fonctionnent |
 
 ## Ce que ton application apporte
