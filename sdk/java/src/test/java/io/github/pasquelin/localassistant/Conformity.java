@@ -20,7 +20,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /** Plays each case of {@code sdk/conformity}: {@code cargo build -p local-assistant-replay} first. */
-final class Conformity implements Host {
+class Conformity implements Host {
     private final JsonObject own;
     private final Map<String, Integer> places = new HashMap<>();
     private final JsonArray events = new JsonArray();
@@ -59,6 +59,7 @@ final class Conformity implements Host {
             Files.deleteIfExists(report);
         }
         failures += closesAProgramThatNoLongerReads(program, reports) ? 0 : 1;
+        failures += closesWithACardThatStays(program, root.resolve("sdk/conformity"), reports) ? 0 : 1;
         Files.delete(reports);
         try {
             LocalAssistant.start(new Options(Path.of("/absent/local-assistant"), new JsonObject()), new Conformity(new JsonObject()));
@@ -69,6 +70,51 @@ final class Conformity implements Host {
         if (failures > 0) {
             throw new AssertionError(failures + " failures");
         }
+    }
+
+    /** The window of the card waits for the end of the assistant. */
+    private static boolean closesWithACardThatStays(Path program, Path cases, Path reports) throws Exception {
+        var file = cases.resolve("close-during-card.json");
+        var own = JsonParser.parseString(Files.readString(file)).getAsJsonObject();
+        var shown = new CountDownLatch(1);
+        var never = new CountDownLatch(1);
+        var host = new Conformity(new JsonObject()) {
+            @Override
+            public JsonObject approve(Approval approval, StopSignal stop) throws InterruptedException {
+                stop.onStop(() -> {
+                    try {
+                        never.await();
+                    } catch (InterruptedException error) {
+                        Thread.currentThread().interrupt();
+                    }
+                });
+                shown.countDown();
+                never.await();
+                return null;
+            }
+        };
+        var report = reports.resolve("report");
+        var settings = Link.object("replay", file.toString(), "report", report.toString());
+        var assistant = LocalAssistant.start(
+                new Options(program, own.getAsJsonObject("application"), settings, List.of()), host);
+        assistant.open();
+        var asking = new Thread(() -> {
+            try {
+                assistant.ask("Extend the loan of Dune by 10 days");
+            } catch (AssistantException error) {
+                // Expected: the assistant closes.
+            }
+        });
+        asking.start();
+        var closing = new Thread(assistant::close);
+        closing.setDaemon(true);
+        var isShown = shown.await(8, TimeUnit.SECONDS);
+        closing.start();
+        closing.join(8_000);
+        var isClosed = isShown && !closing.isAlive();
+        never.countDown();
+        Files.deleteIfExists(report);
+        return isClosed;
     }
 
     private static boolean closesAProgramThatNoLongerReads(Path program, Path reports) throws Exception {

@@ -146,12 +146,15 @@ public final class LocalAssistant implements AutoCloseable {
 
     /** Stops the request in progress, and closes its card. Does not wait. */
     public void stop() {
+        StopSignal own;
         synchronized (isBusy) {
+            // Read with the same lock: it never belongs to the next request.
+            own = stop;
             if (session != null) {
                 link.send(object("method", "session/cancel", "params", object("sessionId", session)));
             }
         }
-        closeCard();
+        own.stop();
     }
 
     /** Changes the conversation model, and keeps the conversation. */
@@ -188,7 +191,8 @@ public final class LocalAssistant implements AutoCloseable {
 
     private void end() {
         link.cut();
-        closeCard();
+        // In its own thread: a card that never closes must not leave the program running.
+        thread("card", this::closeCard);
         try {
             if (!process.waitFor(CLOSE_TIME, TimeUnit.SECONDS)) {
                 process.destroyForcibly().waitFor();

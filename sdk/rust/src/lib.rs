@@ -222,13 +222,17 @@ impl<H: Host> LocalAssistant<H> {
         if self.shared.is_busy.swap(true, Ordering::AcqRel) {
             return Err(Error::Busy);
         }
-        *lock(&self.shared.stopped) = watch::Sender::new(false);
         let prompt = [json!({ "type": "text", "text": request })];
         let params = json!({ "sessionId": session, "prompt": prompt });
         let shared = self.shared.clone();
         let free = move || shared.is_busy.store(false, Ordering::Release);
         let link = &self.shared.link;
-        let answer = link.request_then::<Value>("session/prompt", params, Box::new(free));
+        let answer = {
+            // Kept while it is sent: a stop from another thread cannot arrive between the two.
+            let mut stopped = lock(&self.shared.stopped);
+            *stopped = watch::Sender::new(false);
+            link.request_then::<Value>("session/prompt", params, Box::new(free))
+        };
         let mut asking = Asking(Some(self));
         let answer = answer.await;
         asking.0 = None;
@@ -242,7 +246,8 @@ impl<H: Host> LocalAssistant<H> {
 
     /// Stops the request in progress, and closes its card.
     pub fn stop(&self) {
-        self.shared.close_card();
+        let stopped = lock(&self.shared.stopped);
+        stopped.send_replace(true);
         if let Ok(session) = self.opened() {
             let params = json!({ "sessionId": session });
             self.shared.link.notify("session/cancel", params);

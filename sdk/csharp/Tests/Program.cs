@@ -52,16 +52,26 @@ Check("a-blocked-window-can-close", await ClosedByWindowAsync());
 reports.Delete(recursive: true);
 return failures == 0 ? 0 : 1;
 
+// The card waits for the window, and the window waits for the end.
 async Task<bool> ClosedByWindowAsync()
 {
-    var file = files.First(own => own.EndsWith("program-hangs.json", StringComparison.Ordinal));
+    var file = files.First(own => own.EndsWith("close-during-card.json", StringComparison.Ordinal));
+    var own = JsonNode.Parse(await File.ReadAllTextAsync(file))!;
     var settings = new JsonObject { ["replay"] = file, ["report"] = Path.Combine(reports.FullName, "window") };
-    var assistant = await AssistantClient.StartAsync(new(program, new Application("L")) { Settings = settings }, new Player([]));
-    return await Task.Run(() =>
+    var host = new StuckCard();
+    var options = new AssistantOptions(program, Application.Parse(own["application"]!.ToJsonString())) { Settings = settings };
+    var assistant = await AssistantClient.StartAsync(options, host);
+    await assistant.OpenAsync();
+    var asking = assistant.AskAsync("Extend the loan of Dune by 10 days");
+    await host.Shown.Task.WaitAsync(TimeSpan.FromSeconds(8));
+    var isClosed = await Task.Run(() =>
     {
         SynchronizationContext.SetSynchronizationContext(new BlockedWindow());
         return assistant.CloseAsync().Wait(TimeSpan.FromSeconds(8));
     });
+    host.Window.Set();
+    await asking.ContinueWith(_ => { }, TaskScheduler.Default);
+    return isClosed;
 }
 
 static bool Throws(Action action)
@@ -96,4 +106,25 @@ internal sealed class BlockedWindow : SynchronizationContext
     public override void Post(SendOrPostCallback d, object? state)
     {
     }
+}
+
+/// <summary>A card that closes only with its window.</summary>
+internal sealed class StuckCard : IAssistantHost
+{
+    public TaskCompletionSource Shown { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public ManualResetEventSlim Window { get; } = new();
+
+    public Task<JsonNode?> RunAsync(string action, JsonObject values) => Task.FromResult<JsonNode?>(null);
+
+    public async Task<JsonObject?> ApproveAsync(Approval approval, CancellationToken stopped)
+    {
+        stopped.Register(Window.Wait);
+        Shown.SetResult();
+        await Task.Delay(Timeout.Infinite, CancellationToken.None);
+        return null;
+    }
+
+    public Task<IReadOnlyList<IReadOnlyList<string>>?> AskAsync(IReadOnlyList<Question> questions, CancellationToken stopped) =>
+        Task.FromResult<IReadOnlyList<IReadOnlyList<string>>?>(null);
 }

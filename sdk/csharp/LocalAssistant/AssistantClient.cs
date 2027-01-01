@@ -157,15 +157,18 @@ public sealed class AssistantClient : IAsyncDisposable
     /// <summary>Stops the request in progress, and closes its card.</summary>
     public void Stop()
     {
+        CancellationTokenSource stopped;
         lock (_lock)
         {
+            // Read with the same lock: it never belongs to the next request.
+            stopped = _stopped;
             if (_session is { } session)
             {
                 _link.Notify("session/cancel", new JsonObject { ["sessionId"] = session });
             }
         }
 
-        CloseCard();
+        Guard(stopped.Cancel);
     }
 
     /// <summary>Changes the conversation model, and keeps the conversation.</summary>
@@ -319,7 +322,8 @@ public sealed class AssistantClient : IAsyncDisposable
     private async Task EndAsync()
     {
         _link.Cut();
-        CloseCard();
+        // Not awaited: the card can need the window that waits for this end.
+        _ = Task.Run(CloseCard);
         using (var late = new CancellationTokenSource(CloseTime))
         {
             try
