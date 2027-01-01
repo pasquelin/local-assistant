@@ -3,7 +3,7 @@ use anyhow::bail;
 use local_assistant_core::{
     Application, Assistant, Meaning, ModelError, Rank, Settings, Talk,
     conversation::{Closed, Models, SharedMeaning},
-    settings::ONLINE,
+    settings::{Consent, ONLINE},
 };
 use local_assistant_models::{
     CachedMeaning, Catalog, LlamaMeaning, LlamaRank, LlamaTalk, LoraFile, ModelCard, Role, Store,
@@ -108,6 +108,17 @@ impl Opened {
             self.talk = Some(talk.inspect_err(|error| config.log.failed("models", error))?);
         }
         self.assemble(config, application)
+    }
+
+    /// The search and the approvals, for another assistant. Every change asks, whatever the settings.
+    pub fn outer(
+        &mut self,
+        config: &Config,
+        application: Application,
+    ) -> anyhow::Result<Assistant> {
+        let mut own = config.clone();
+        own.layered.settings.approval.write = Consent::Ask;
+        self.assemble(&own, application)
     }
 
     fn assemble(&mut self, config: &Config, application: Application) -> anyhow::Result<Assistant> {

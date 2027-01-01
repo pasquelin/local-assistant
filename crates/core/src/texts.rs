@@ -34,6 +34,8 @@ pub struct Texts {
     pub already_done: &'static str,
     /// Line of the card when a change already made is asked again.
     pub repeated: [&'static str; 2],
+    /// Label of the other assistant that asks for a change, then its name if it gives none.
+    pub asker: [&'static str; 2],
     pub no_page: &'static str,
     pub corrected: &'static str,
     pub cut: &'static str,
@@ -138,6 +140,7 @@ Answer in English, in short sentences, result first. Show no identifier. Use no 
     refused: "The person refuses. Nothing is done. Do not insist.",
     no_page: "This page does not exist: nothing was executed. Leave out the page.",
     already_done: "This change was made once for this request, not twice. Do not repeat it: answer the person. Only if the person clearly asked for it several times, make the same call again.",
+    asker: ["Asked by", "another assistant"],
     repeated: ["Attention", "this change is already made once for this request"],
     corrected: "The person corrected the values: {}.",
     cut: "… (page {} of {}: ask for the next page, or a more precise read)",
@@ -220,6 +223,7 @@ Réponds en français, en phrases courtes, le résultat d’abord. Ne montre auc
     refused: "La personne refuse. Rien n’est fait. N’insiste pas.",
     no_page: "Cette page n’existe pas : rien n’a été exécuté. Retire la page.",
     already_done: "Cette modification a été faite une seule fois pour cette demande. Ne la répète pas : réponds à la personne. Seulement si la personne l'a clairement demandée plusieurs fois, refais le même appel.",
+    asker: ["Demandé par", "un autre assistant"],
     repeated: ["Attention", "cette modification est déjà faite une fois pour cette demande"],
     corrected: "La personne a corrigé les valeurs : {}.",
     cut: "… (page {} sur {} : demande la page suivante, ou une lecture plus précise)",

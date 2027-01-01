@@ -10,6 +10,7 @@ mod log;
 mod mcp;
 mod menu;
 mod online;
+mod outer;
 mod terminal;
 
 use std::{path::PathBuf, time::Duration};
@@ -140,6 +141,11 @@ enum McpAction {
     Remove {
         name: String,
     },
+    /// Gives the actions of an open application to another assistant, which starts this command
+    Connect {
+        /// Name of the application
+        application: String,
+    },
 }
 
 /// A task that waits for a closed application or a silent network must not keep the program open.
@@ -166,6 +172,9 @@ async fn run() -> anyhow::Result<()> {
     }
     match command.action {
         Some(Action::Acp) => acp::serve(config).await,
+        Some(Action::Mcp {
+            action: Some(McpAction::Connect { application }),
+        }) => outer::connect(&config, application).await,
         // The engine waits for the person and for the model: it keeps its own thread.
         action => {
             tokio::task::spawn_blocking(move || match action {

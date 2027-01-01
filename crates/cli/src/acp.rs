@@ -50,6 +50,7 @@ use crate::{
     kept::{self, Place},
     mcp::{self, Server, Servers},
     online,
+    outer::Served,
 };
 
 /// Description of the application, in the `_meta` of `session/new`.
@@ -61,6 +62,8 @@ const APPROVAL: &str = "local-assistant/approval";
 /// The questions, in the `_meta` of their form.
 const QUESTIONS: &str = "local-assistant/questions";
 const MODEL: &str = "model";
+/// Session of the cards that another assistant asks for.
+const OUTER: &str = "outer";
 const ANSWER: &str = "answer";
 /// A stop is seen at this rhythm while a card is open.
 const WATCH: Duration = Duration::from_millis(50);
@@ -162,6 +165,13 @@ struct Forgotten {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, JsonRpcNotification)]
+#[notification(method = "_local-assistant/card-closed")]
+#[serde(rename_all = "camelCase")]
+struct CardClosed {
+    session_id: SessionId,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, JsonRpcNotification)]
 #[notification(method = "_local-assistant/not-kept")]
 #[serde(rename_all = "camelCase")]
 struct NotKept {
@@ -191,7 +201,7 @@ struct ModelState {
     online: Option<String>,
 }
 
-type Connection = ConnectionTo<Client>;
+pub type Connection = ConnectionTo<Client>;
 
 fn failure(error: impl std::fmt::Display) -> Error {
     Error::internal_error().data(error.to_string())
@@ -202,7 +212,7 @@ fn refused(reason: impl Into<Value>) -> Error {
 }
 
 /// A thread that stopped in the middle must not block the next request.
-fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
+pub fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
     value.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -223,6 +233,7 @@ struct Service {
     session: Mutex<Option<Arc<Session>>>,
     /// Models without a conversation, ready for the next one.
     opened: Mutex<Opened>,
+    served: Served,
     has_forms: AtomicBool,
     downloads: Mutex<HashMap<String, Stop>>,
     /// Name of the last application that opened a conversation.
@@ -429,7 +440,7 @@ impl Service {
         let new = NewSessionRequest::new(request.cwd)
             .mcp_servers(request.mcp_servers)
             .meta(request.meta);
-        let (opened, said) = self.open(new, Some(&id.to_string()))?;
+        let (opened, said) = self.open(new, Some(&id.to_string()), link)?;
         for own in said {
             let chunk = |text: String| ContentChunk::new(ContentBlock::from(text));
             let update = match own {
@@ -447,6 +458,7 @@ impl Service {
         &self,
         request: NewSessionRequest,
         former: Option<&str>,
+        link: &Connection,
     ) -> Result<(NewSessionResponse, Vec<Said>), Error> {
         let own = request
             .meta
@@ -519,6 +531,13 @@ impl Service {
         for action in &application.actions {
             connected.servers.forget(&action.id);
         }
+        let declared = self
+            .config
+            .layered
+            .settings
+            .mcp
+            .serve
+            .then(|| application.clone());
         application.extend(connected.actions);
         let mut assistant = opened.join(&self.config, application).map_err(|error| {
             // A model that failed must not serve again.
@@ -545,6 +564,19 @@ impl Service {
             application: name.clone(),
             place: Mutex::new(place),
         }));
+        if let Some(declared) = declared {
+            let done = opened.outer(&self.config, declared).and_then(|assistant| {
+                let has_forms = self.has_forms.load(Ordering::Relaxed);
+                self.served
+                    .set(&self.config, &name, assistant, link, has_forms)
+            });
+            if let Err(error) = done {
+                // The conversation works without it.
+                self.config.log.failed("serve", &error);
+                let text = format!("other assistants cannot use this application: {error:#}");
+                connected.problems.push(text);
+            }
+        }
         let problems: Vec<_> = connected.problems.iter().map(|text| shown(text)).collect();
         let problems = Map::from_iter([("local-assistant/problems".into(), json!(problems))]);
         let opened = NewSessionResponse::new(id)
@@ -570,7 +602,8 @@ impl Service {
             .collect();
         let mut person = Remote {
             link,
-            session,
+            id: session.id.clone(),
+            servers: Some(&session.servers),
             stop: stop.clone(),
             has_forms: self.has_forms.load(Ordering::Relaxed),
             language: self.config.language(),
@@ -703,9 +736,10 @@ fn server_of(server: McpServer) -> Option<(String, Server)> {
 }
 
 /// The person, behind the application.
-struct Remote<'a> {
+pub struct Remote<'a> {
     link: &'a Connection,
-    session: &'a Session,
+    id: SessionId,
+    servers: Option<&'a Servers>,
     stop: Stop,
     has_forms: bool,
     language: Language,
@@ -759,15 +793,38 @@ fn form(properties: Map<String, Value>) -> Result<ElicitationSchema, Error> {
     .map_err(failure)
 }
 
+impl<'a> Remote<'a> {
+    /// The person, for another assistant than the one of the application.
+    pub fn outer(link: &'a Connection, stop: Stop, has_forms: bool, language: Language) -> Self {
+        Self {
+            link,
+            id: SessionId::new(OUTER),
+            servers: None,
+            stop,
+            has_forms,
+            language,
+            calls: 0,
+        }
+    }
+
+    /// The other assistant left, or no longer waits: nobody reads the answer of its card.
+    pub fn close_card(link: &Connection) {
+        let session_id = SessionId::new(OUTER);
+        let _ = link.send_notification(CardClosed { session_id });
+    }
+}
+
 impl Remote<'_> {
     /// Waits for the application, or for the stop of the person.
     fn wait<T>(&self, answer: impl Future<Output = Result<T, Error>>) -> Result<T, Error> {
         Handle::current().block_on(async {
             tokio::select! {
-                answer = answer => answer,
+                // A card answered after a stop is a no.
+                biased;
                 () = async { while !self.stop.is_stopped() { tokio::time::sleep(WATCH).await } } => {
                     Err(refused("stopped"))
                 }
+                answer = answer => answer,
             }
         })
     }
@@ -776,7 +833,7 @@ impl Remote<'_> {
         // A closed application is seen at the next question.
         let _ = self
             .link
-            .send_notification(SessionNotification::new(self.session.id.clone(), update));
+            .send_notification(SessionNotification::new(self.id.clone(), update));
     }
 
     fn show(
@@ -785,7 +842,7 @@ impl Remote<'_> {
         properties: Map<String, Value>,
         meta: Map<String, Value>,
     ) -> Result<Option<Values>, Error> {
-        let scope = ElicitationSessionScope::new(self.session.id.clone());
+        let scope = ElicitationSessionScope::new(self.id.clone());
         let mode = ElicitationFormMode::new(scope, form(properties)?);
         let request = CreateElicitationRequest::new(mode, text).meta(meta);
         let reply = self.wait(self.link.send_request(request).block_task())?;
@@ -813,8 +870,7 @@ impl Remote<'_> {
             PermissionOption::new("refuse", "✗", PermissionOptionKind::RejectOnce),
         ];
         let call = ToolCallUpdate::new(self.call(), fields);
-        let request =
-            RequestPermissionRequest::new(self.session.id.clone(), call, options).meta(meta);
+        let request = RequestPermissionRequest::new(self.id.clone(), call, options).meta(meta);
         let reply = self.wait(self.link.send_request(request).block_task())?;
         Ok(match reply.outcome {
             RequestPermissionOutcome::Selected(chosen) => chosen.option_id.to_string() == "accept",
@@ -829,11 +885,11 @@ impl Remote<'_> {
 
 impl Host for Remote<'_> {
     fn run(&mut self, action: &str, values: &Values) -> Result<String, String> {
-        if let Some(answer) = self.session.servers.run(action, values) {
+        if let Some(answer) = self.servers.and_then(|own| own.run(action, values)) {
             return answer;
         }
         let request = RunRequest {
-            session_id: self.session.id.clone(),
+            session_id: self.id.clone(),
             action: action.to_string(),
             values: values.clone(),
         };
@@ -953,13 +1009,13 @@ impl Host for Remote<'_> {
             }
             Event::Online(OnlineUse { address, model, .. }) => {
                 let _ = self.link.send_notification(UsesOnline {
-                    session_id: self.session.id.clone(),
+                    session_id: self.id.clone(),
                     address,
                     model,
                 });
             }
             Event::Forgotten(count) => {
-                let session_id = self.session.id.clone();
+                let session_id = self.id.clone();
                 let _ = self.link.send_notification(Forgotten { session_id, count });
             }
         }
@@ -988,6 +1044,7 @@ pub async fn serve(config: Config) -> anyhow::Result<()> {
         config,
         session: Mutex::default(),
         opened: Mutex::default(),
+        served: Served::default(),
         has_forms: AtomicBool::new(false),
         downloads: Mutex::default(),
         application: Mutex::default(),
@@ -1044,7 +1101,9 @@ pub async fn serve(config: Config) -> anyhow::Result<()> {
         .on_receive_request(
             async move |request: NewSessionRequest, responder, link: Connection| {
                 let server = opened.clone();
-                answer(&link, responder, move |_| Ok(server.open(request, None)?.0))
+                answer(&link, responder, move |link| {
+                    Ok(server.open(request, None, link)?.0)
+                })
             },
             agent_client_protocol::on_receive_request!(),
         )
@@ -1142,6 +1201,7 @@ pub async fn serve(config: Config) -> anyhow::Result<()> {
         .connect_to(Stdio::new())
         .await;
     server.close();
+    server.served.close();
     Ok(ended?)
 }
 

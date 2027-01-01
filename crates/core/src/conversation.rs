@@ -6,9 +6,10 @@ use serde_json::{Value, json};
 
 use crate::{
     application::Application,
-    approval::{Approval, ApprovalReply},
+    approval::{Approval, ApprovalLine, ApprovalReply},
     language::Language,
     memory::Memory,
+    outer,
     roles::{
         Call, End, Limits, Meaning, Message, ModelError, OnlineUse, Rank, Reply, Stop, Talk,
         Transcript,
@@ -244,6 +245,38 @@ impl Assistant {
     /// Actions close to a text, as the model reads them.
     pub fn search(&mut self, request: &str) -> Result<String, ModelError> {
         self.tools.close_actions(request)
+    }
+
+    /// A call of another assistant, outside the conversation. Every change shows its card.
+    pub fn outer_call(
+        &mut self,
+        tool: &str,
+        given: &Values,
+        asker: &str,
+        host: &mut dyn Host,
+    ) -> Result<String, String> {
+        let texts = self.tools.texts();
+        let language = self.tools.language();
+        let call = outer::translated(tool, given, language)
+            .ok_or_else(|| fill(texts.unknown_tool, &[tool]))?;
+        let [label, unknown] = texts.asker;
+        let asker = if asker.trim().is_empty() {
+            unknown
+        } else {
+            asker
+        };
+        let mut host = outer::Asked {
+            asker: ApprovalLine {
+                label: label.into(),
+                value: asker.into(),
+            },
+            host: &mut Shown(host),
+        };
+        match self.tools.run(&call, &mut host) {
+            Ok(text) => Ok(text),
+            Err(Problem::Nothing(text)) => Err(text.into()),
+            Err(Problem::Failed(text)) => Err(text),
+        }
     }
 
     /// Answers a request. Whatever happens, the next request finds a valid conversation.

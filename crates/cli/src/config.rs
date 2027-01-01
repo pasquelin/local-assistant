@@ -29,6 +29,8 @@ pub struct Config {
     /// Vectors already computed.
     pub cache: PathBuf,
     pub log: Log,
+    /// Applications open now, that other assistants can use.
+    pub doors: PathBuf,
 }
 
 /// Content of a JSON file, or `None` if it does not exist.
@@ -97,6 +99,7 @@ impl Config {
             agreements_file: folders.config_dir().join("online.json"),
             conversations: folders.data_local_dir().join("conversations"),
             cache: folders.cache_dir().to_path_buf(),
+            doors: folders.data_local_dir().join("open"),
             log: Log::new(folders.data_local_dir(), layered.settings.log),
             settings_file,
             layered,

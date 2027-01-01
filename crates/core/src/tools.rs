@@ -167,6 +167,10 @@ impl Toolbox {
         self.cards.clear();
     }
 
+    pub const fn language(&self) -> Language {
+        self.language
+    }
+
     pub const fn memory(&self) -> &Memory {
         &self.memory
     }

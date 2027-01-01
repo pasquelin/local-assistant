@@ -532,6 +532,8 @@ pub fn mcp(config: &Config, action: Option<McpAction>) -> anyhow::Result<()> {
             let own = file.get_or_insert_with(|| json!({}));
             own["mcpServers"][name] = serde_json::to_value(server)?;
         }
+        // Served apart, without a terminal.
+        Some(McpAction::Connect { .. }) => return Ok(()),
         Some(McpAction::Remove { name }) => {
             file.as_mut()
                 .and_then(|file| {
