@@ -122,3 +122,17 @@ The speed was measured with the same llama.cpp, built for WebAssembly (64-bit me
 - No real browser was measured. Threads also require that the site sends two special headers (COOP and COEP).
 
 Try again when a model of less than 1 GB passes the tuning sets.
+
+## 7. Windows and Linux
+
+**Result: succeeded, with the processor only.** GitHub builds the archive of each system. A new machine, without any development tool added, then opens it and answers the first 4 English tuning requests with the models by default.
+
+| System | Processor | Right | First text | Whole answer | Archive |
+|---|---|---|---|---|---|
+| Windows Server 2025, x64 | AMD EPYC 7763, 4 threads | 4 of 4 | 83 s | 91 s | 29 MB |
+| Ubuntu 24.04, x64 | Intel Xeon 6975P-C, 4 threads | 4 of 4 | 80 s | 82 s | 36 MB |
+
+- These machines have no graphics card. This speed is too slow for daily use: without a card, prefer an online model.
+- The tests of the engine and of all the SDKs pass on both systems.
+- Each release repeats this trial, and is not published if it fails.
+- Still to try: a real Windows computer, and a graphics card with Vulkan on both systems.

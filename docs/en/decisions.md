@@ -41,6 +41,6 @@ Each line gives a recommendation. None is accepted yet.
 
 ## Risks to remove with a trial
 
-The first trials succeeded: see [trials](trials.md). These risks remain:
+The first trials succeeded: see [trials](trials.md). This risk remains:
 
-1. The program on Windows and Linux.
+1. The speed on a real Windows or Linux computer with a graphics card.

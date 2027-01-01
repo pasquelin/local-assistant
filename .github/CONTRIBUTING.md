@@ -1,6 +1,6 @@
 # Contributing
 
-The first version runs on macOS with Apple silicon. Trials on Windows and Linux are very welcome. Open choices are in [decisions](../docs/en/decisions.md).
+The first version was tried on macOS with Apple silicon. Trials on a Windows or Linux computer with a graphics card are very welcome. Open choices are in [decisions](../docs/en/decisions.md).
 
 ## Before you write
 
