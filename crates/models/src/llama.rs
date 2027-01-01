@@ -1,7 +1,7 @@
 //! llama.cpp behind the three roles. Each model lives in its own thread, with its memory:
 //! closing the handle frees both.
 use std::{
-    num::NonZeroU32,
+    num::{NonZeroU32, NonZeroUsize},
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex, MutexGuard, OnceLock, PoisonError,
@@ -201,6 +201,22 @@ fn marks_of(model: &LlamaModel, attributes: &[LlamaTokenAttr]) -> Vec<String> {
         .collect()
 }
 
+/// Without a setting, llama.cpp uses them whatever the computer.
+const USUAL_THREADS: usize = 4;
+
+/// Two threads on one physical core share its computing unit.
+fn threads() -> i32 {
+    // The graphics chip of a Mac computes all: more threads would only wake its slow cores.
+    if cfg!(target_os = "macos") {
+        return USUAL_THREADS as i32;
+    }
+    let allowed = thread::available_parallelism().map_or(USUAL_THREADS, NonZeroUsize::get);
+    let cores = sysinfo::System::physical_core_count().unwrap_or(allowed);
+    // A virtual machine can count two threads as one core.
+    let count = cores.max(USUAL_THREADS).min(allowed);
+    i32::try_from(count).unwrap_or(i32::MAX)
+}
+
 /// A LoRA, already checked, and its strength.
 #[derive(Clone, Debug)]
 pub struct LoraFile {
@@ -265,6 +281,8 @@ impl LlamaTalk {
         let (worker, opened) = Worker::start(move |jobs, ready| {
             let params = || {
                 LlamaContextParams::default()
+                    .with_n_threads(threads())
+                    .with_n_threads_batch(threads())
                     .with_n_ctx(NonZeroU32::new(context))
                     .with_n_batch(BATCH)
             };
@@ -556,6 +574,8 @@ fn pooled_worker(
     Worker::start(move |jobs: Receiver<Pooled>, ready| {
         let params = || {
             LlamaContextParams::default()
+                .with_n_threads(threads())
+                .with_n_threads_batch(threads())
                 .with_n_ctx(NonZeroU32::new(BATCH))
                 .with_n_batch(BATCH)
                 .with_n_ubatch(BATCH)

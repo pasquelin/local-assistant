@@ -19,12 +19,17 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: The tag is on main, and gives the version of the program and of the SDK
+      - name: The tag is on main, and gives the version of the program and of each SDK
         run: |
           git merge-base --is-ancestor "$GITHUB_SHA" origin/main
           program=$(cargo metadata --format-version 1 --no-deps --locked | jq -r '.packages[] | select(.name == "local-assistant") | .version')
-          sdk=$(jq -r .version sdk/typescript/package.json)
-          test "$TAG" = "v$program" && test "$TAG" = "v$sdk"
+          typescript=$(jq -r .version sdk/typescript/package.json)
+          python=$(sed -n 's/^version = "\(.*\)"$/\1/p' sdk/python/pyproject.toml)
+          java=$(sed -n 's/^version = "\(.*\)"$/\1/p' sdk/java/build.gradle.kts)
+          csharp=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' sdk/csharp/Directory.Build.props)
+          for version in "$program" "$typescript" "$python" "$java" "$csharp"; do
+            test "$TAG" = "v$version"
+          done
 
   build:
     needs: check

@@ -12,6 +12,7 @@ mod menu;
 mod online;
 mod outer;
 mod page;
+mod remote;
 mod room;
 mod terminal;
 

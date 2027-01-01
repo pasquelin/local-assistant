@@ -62,7 +62,8 @@ const parsed = <T>(params: unknown): T => params as T
 /** The kit says only "Invalid params": the reason of the program is in the data. */
 const explained = <T>(answer: Promise<T>): Promise<T> =>
   answer.catch((error: unknown) => {
-    if (!(error instanceof RequestError)) throw error
+    // The program refuses with a RequestError: another error comes from the link.
+    if (!(error instanceof RequestError)) throw new Error('the assistant is closed, or its program stopped', { cause: error })
     const { data } = error
     if (typeof data === 'string') throw new Error(data, { cause: error })
     if (isObject(data) && isObject(data.onlineModel)) throw new OnlineNotAccepted(data.onlineModel as OnlineWarning)

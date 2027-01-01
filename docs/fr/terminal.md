@@ -14,7 +14,8 @@ Chaque [version](https://github.com/pasquelin/local-assistant/releases) donne le
 | Windows, x64 | 11 | Vulkan |
 | Linux, x64 ou ARM | Les bibliothèques d'Ubuntu 24.04 (glibc 2.39) | Vulkan |
 
-- Sur Windows et Linux, garde ensemble les fichiers de l'archive. Le programme prend la bibliothèque faite pour le processeur, et la carte graphique si son pilote connaît Vulkan. Sans elle, ou si sa mémoire est trop petite, il calcule avec le processeur, plus lentement.
+- Sur Windows et Linux, garde ensemble les fichiers de l'archive. Le programme prend la bibliothèque faite pour le processeur, et la carte graphique si son pilote connaît Vulkan. Sans elle, ou si sa mémoire est trop petite, il calcule avec les cœurs physiques du processeur, plus lentement.
+- Sur Linux, un téléchargement demande les certificats du système : le paquet `ca-certificates`, absent de certaines petites images.
 - Le programme n'a pas de signature : une application qui le livre le signe avec son propre certificat. Windows et macOS peuvent montrer un avertissement pour un programme téléchargé seul.
 
 Pour le construire, il faut [Rust](https://rustup.rs), CMake et un compilateur C++. Sur Windows et Linux, cette construction simple emploie seulement le processeur, qui doit connaître AVX2 : [`scripts/package.sh`](../../scripts/package.sh) construit celle d'une version, avec le kit Vulkan.

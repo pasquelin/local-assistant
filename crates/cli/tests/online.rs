@@ -300,6 +300,27 @@ fn conversations(home: &std::path::Path) -> Vec<String> {
 }
 
 #[test]
+fn a_close_during_an_answer_keeps_the_request() {
+    let home = tempfile::tempdir().unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    let mut program = Program::start(home.path(), Some(&kept_settings(&address)));
+    let own = json!({ "application": "Library", "address": address });
+    program.ask("_local-assistant/online/accept", own);
+    let id = program.open()["result"]["sessionId"].clone();
+    program.send(
+        "session/prompt",
+        prompt(id.as_str().unwrap(), "A rare word: okapi"),
+    );
+    // The service received the request, and says nothing.
+    let link = listener.accept().unwrap();
+    program.close();
+    drop(link);
+    let kept = conversations(home.path());
+    assert!(kept.len() == 1 && kept[0].contains("okapi"), "{kept:?}");
+}
+
+#[test]
 fn a_conversation_deleted_during_an_action_ends_and_does_not_come_back() {
     let home = tempfile::tempdir().unwrap();
     let (address, _) = service_that_begins_with(vec![read()]);
@@ -320,7 +341,7 @@ fn a_conversation_deleted_during_an_action_ends_and_does_not_come_back() {
     std::thread::sleep(std::time::Duration::from_millis(200));
     let cancel =
         json!({ "jsonrpc": "2.0", "method": "session/cancel", "params": { "sessionId": id } });
-    writeln!(program.input, "{cancel}").unwrap();
+    writeln!(program.input(), "{cancel}").unwrap();
     waiting.push(program.send("session/list", json!({})));
     program.fail(&run);
     while !waiting.is_empty() {

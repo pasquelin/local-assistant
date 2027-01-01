@@ -1,7 +1,6 @@
 //! Commands of the terminal.
 use std::{
     collections::{BTreeMap, HashMap},
-    fs,
     io::Write,
     path::Path,
 };
@@ -19,7 +18,7 @@ use tokio::runtime::Handle;
 
 use crate::{
     ConversationAction, McpAction, ModelAction, OnlineAction, TalkOptions,
-    config::{Config, read_json},
+    config::{Config, read_json, write_own},
     desk::{Runner, Script, Terminal, on_one_line},
     engine::{self, Chosen, Opened},
     kept::{self, Place},
@@ -548,10 +547,7 @@ pub fn mcp(config: &Config, action: Option<McpAction>) -> anyhow::Result<()> {
 }
 
 fn save(file: &Path, value: &Value) -> anyhow::Result<()> {
-    if let Some(folder) = file.parent() {
-        fs::create_dir_all(folder)?;
-    }
-    fs::write(file, serde_json::to_string_pretty(value)?)?;
+    write_own(file, &serde_json::to_vec_pretty(value)?)?;
     println!("{}", file.display());
     Ok(())
 }

@@ -3,8 +3,8 @@
   "application": {"name": "Little Library", "actions": [{"id": "list_loans", "title": "List the loans", "operation": "read"}, {"id": "extend_loan", "title": "Extend a loan", "operation": "write"}]},
   "calls": [
     {"call": "open", "gives": []},
-    {"call": "ask", "with": "Hello", "fails": ""},
-    {"call": "ask", "with": "Hello", "fails": ""}
+    {"call": "ask", "with": "Hello", "fails": "its program stopped"},
+    {"call": "ask", "with": "Hello", "fails": "its program stopped"}
   ],
   "events": [
     {"type": "text", "text": "One "}

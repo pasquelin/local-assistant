@@ -18,7 +18,7 @@
   "files": ["dist"],
   "scripts": {
     "build": "tsc",
-    "test": "node --test"
+    "test": "tsc -p test && node --test"
   },
   "dependencies": { "@agentclientprotocol/sdk": "2.16.1" },
   "devDependencies": { "@types/node": "^26.6.12", "typescript": "^7.1.2" }

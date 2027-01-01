@@ -3,7 +3,7 @@
   "application": {"name": "Little Library", "actions": [{"id": "list_loans", "title": "List the loans", "operation": "read"}, {"id": "extend_loan", "title": "Extend a loan", "operation": "write"}]},
   "calls": [
     {"call": "open", "gives": []},
-    {"call": "ask", "with": "Extend the loan of Dune by 10 days", "fails": ""}
+    {"call": "ask", "with": "Extend the loan of Dune by 10 days", "fails": "its program stopped"}
   ],
   "approve": [
     {"card": {"id": "extend_loan", "action": "Extend a loan", "effect": "", "isFinal": false, "isRepeated": false, "lines": [{"label": "loanId", "value": "Dune (loan-7)"}], "fields": [{"name": "days", "label": "Days", "value": 10, "schema": {"type": "integer", "minimum": 1, "maximum": 30}}]}, "during": [{"call": "close"}], "gives": {"days": 10}}

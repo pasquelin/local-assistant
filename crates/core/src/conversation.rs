@@ -156,8 +156,7 @@ impl Assistant {
         let language = settings.language.unwrap_or_default();
         let mut actions = Search::by_words(action_entries(&application, language), language);
         let passages = document_entries(&application);
-        let mut documents =
-            (!passages.is_empty()).then(|| Search::by_words(passages.clone(), language));
+        let mut documents = (!passages.is_empty()).then(|| Search::by_words(passages, language));
         if let Some(meaning) = models.meaning {
             actions = actions.with_meaning(meaning.actions)?;
             documents = documents
@@ -167,7 +166,6 @@ impl Assistant {
         if let Some(rank) = models.rank {
             actions = actions.with_rank(rank, settings.search.reread);
         }
-        let documents = documents.map(|search| (search, passages));
         let tools = Toolbox::new(application, language, &settings, actions, documents);
         let mut assistant = Self {
             talk: models.talk,

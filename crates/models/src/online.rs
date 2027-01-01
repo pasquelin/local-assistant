@@ -8,13 +8,18 @@ use local_assistant_core::{
 };
 use reqwest::{Client, RequestBuilder, redirect};
 use serde_json::{Value, json};
+use tokio::runtime::Handle;
+
+use crate::stopped;
 
 const CLAUDE: &str = "https://api.anthropic.com";
 const CLAUDE_VERSION: &str = "2026-10-21";
 const OPENAI: &str = "https://api.openai.com/v1";
 /// A service can think for a long time without a word.
 const SILENCE: Duration = Duration::from_secs(300);
-const STOP_DELAY: Duration = Duration::from_millis(50);
+/// Long enough between two steps of one request.
+const KEPT_LINK: Duration = Duration::from_secs(15);
+const LAST_PIECE: Duration = Duration::from_millis(200);
 const MOST_BYTES: usize = 64 * 1024 * 1024;
 /// Between the answers of the tools and a new request: a service can refuse one after the other.
 const NO_ANSWER: &str = "(no answer)";
@@ -51,6 +56,8 @@ pub struct OnlineTalk {
     key: Option<String>,
     turn_tokens: usize,
     client: Client,
+    /// The links stay open there between two messages.
+    runtime: Handle,
     /// Called before each message: the person can withdraw their agreement at any time.
     permit: Permit,
     /// Messages of Claude as it wrote them, by rank: its reasoning is signed, and goes back unchanged.
@@ -59,11 +66,18 @@ pub struct OnlineTalk {
 }
 
 impl OnlineTalk {
-    pub fn new(online: &Online, key: Option<String>, permit: Permit) -> Result<Self, ModelError> {
+    pub fn new(
+        online: &Online,
+        key: Option<String>,
+        permit: Permit,
+        runtime: Handle,
+    ) -> Result<Self, ModelError> {
         let address = address(online)?;
         let mut client = Client::builder()
             // Another address would receive the key and the conversation.
             .redirect(redirect::Policy::none())
+            // After a change of network, an older link can be dead without a word.
+            .pool_idle_timeout(KEPT_LINK)
             .connect_timeout(Duration::from_secs(20));
         if address.starts_with("http://") {
             // A proxy of the network would read a conversation that stays on this computer.
@@ -72,6 +86,7 @@ impl OnlineTalk {
         Ok(Self {
             service: online.service,
             address,
+            runtime,
             model: online.model.clone(),
             key,
             turn_tokens: online.turn_tokens,
@@ -173,13 +188,9 @@ impl Talk for OnlineTalk {
             Service::Claude => Box::<ClaudeAnswer>::default(),
             Service::OpenAi => Box::<OpenAiAnswer>::default(),
         };
-        // The requests of the engine wait: each one has its own thread already.
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .map_err(|error| ModelError::Other(error.to_string()))?;
         let mut read = |message: &Value| answer.read(message, on_text);
-        let is_whole = runtime.block_on(async {
+        // The requests of the engine wait: each one has its own thread already.
+        let is_whole = self.runtime.block_on(async {
             tokio::select! {
                 biased;
                 // The link closes with the other branch: the service stops writing.
@@ -199,12 +210,6 @@ impl Talk for OnlineTalk {
             None => {}
         }
         Ok(reply)
-    }
-}
-
-async fn stopped(stop: &Stop) {
-    while !stop.is_stopped() {
-        tokio::time::sleep(STOP_DELAY).await;
     }
 }
 
@@ -245,6 +250,9 @@ async fn receive(
             if let Some(message) = message(&String::from_utf8_lossy(&line))?
                 && read(&message)?
             {
+                // A link read to its end serves the next message.
+                let end = async { while let Ok(Some(_)) = response.chunk().await {} };
+                let _ = tokio::time::timeout(LAST_PIECE, end).await;
                 return Ok(());
             }
         }

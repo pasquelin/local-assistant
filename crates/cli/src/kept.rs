@@ -1,16 +1,15 @@
 //! Conversations that the person keeps after closing. Their files never leave the computer.
 use std::{
-    fs,
-    io::{self, Write},
+    fs, io,
     path::{Path, PathBuf},
 };
 
 use anyhow::{Context, bail};
 use jiff::Timestamp;
 use local_assistant_core::conversation::{Kept, Said};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
-use crate::config::Config;
+use crate::config::{Config, write_own};
 
 const TITLE_LENGTH: usize = 80;
 
@@ -28,6 +27,7 @@ pub struct Summary {
     pub about: Option<About>,
 }
 
+#[derive(Deserialize)]
 pub struct About {
     pub application: String,
     pub title: String,
@@ -76,7 +76,7 @@ impl Place {
 
     /// A conversation holds data of its application: another one cannot read it.
     pub fn open(config: &Config, id: &str, application: &str) -> anyhow::Result<(Self, Kept)> {
-        let own = existing(&file(config, id)?)?
+        let own = existing::<File>(&file(config, id)?)?
             .with_context(|| format!("no conversation has the name {id}"))?;
         if own.application != application {
             bail!("this conversation belongs to another application");
@@ -105,7 +105,7 @@ impl Place {
         };
         let file = file(config, &self.id)?;
         if let Some(last) = self.last {
-            match existing(&file)? {
+            match existing::<About>(&file)? {
                 // The person deleted it: it must not come back.
                 None => {
                     self.leave();
@@ -123,14 +123,14 @@ impl Place {
             changed: Timestamp::now(),
             conversation,
         };
-        write(&file, &serde_json::to_vec(&own)?)
+        write_own(&file, &serde_json::to_vec(&own)?)
             .with_context(|| format!("{} cannot be written", file.display()))?;
         self.last = Some(own.changed);
         Ok(())
     }
 }
 
-fn existing(file: &Path) -> anyhow::Result<Option<File>> {
+fn existing<Part: DeserializeOwned>(file: &Path) -> anyhow::Result<Option<Part>> {
     if file.exists() {
         read(file).map(Some)
     } else {
@@ -138,35 +138,7 @@ fn existing(file: &Path) -> anyhow::Result<Option<File>> {
     }
 }
 
-/// Writes beside, then takes the place: a stop in the middle keeps the former file.
-pub fn write(file: &Path, content: &[u8]) -> io::Result<()> {
-    let beside = file.with_extension("new");
-    let mut folder = fs::DirBuilder::new();
-    folder.recursive(true);
-    let mut options = fs::OpenOptions::new();
-    options.write(true).create(true).truncate(true);
-    // Only the person reads them. On Windows, their folder is already closed to the others.
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
-        folder.mode(0o700);
-        options.mode(0o600);
-    }
-    if let Some(parent) = file.parent() {
-        folder.create(parent)?;
-    }
-    let mut new = options.open(&beside)?;
-    let done = new
-        .write_all(content)
-        .and_then(|()| fs::rename(&beside, file));
-    if done.is_err() {
-        // A part of the conversation must not stay under a name that nobody lists.
-        let _ = fs::remove_file(beside);
-    }
-    done
-}
-
-fn read(file: &Path) -> anyhow::Result<File> {
+fn read<Part: DeserializeOwned>(file: &Path) -> anyhow::Result<Part> {
     let text = fs::read(file)?;
     serde_json::from_slice(&text).context("this conversation is damaged")
 }
@@ -187,11 +159,7 @@ pub fn list(config: &Config) -> anyhow::Result<Vec<Summary>> {
         };
         all.push(Summary {
             id: id.to_string(),
-            about: read(&path).ok().map(|own| About {
-                application: own.application,
-                title: own.title,
-                changed: own.changed,
-            }),
+            about: read(&path).ok(),
         });
     }
     all.sort_by_key(|own| std::cmp::Reverse(own.about.as_ref().map(|about| about.changed)));

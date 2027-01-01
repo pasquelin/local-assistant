@@ -266,6 +266,10 @@ impl Search {
         self
     }
 
+    pub fn entry(&self, index: usize) -> Option<&Entry> {
+        self.entries.get(index)
+    }
+
     pub fn find(&mut self, request: &str, limit: usize) -> Result<Found, ModelError> {
         let words = self.words.find(request);
         let Some(meaning) = &mut self.meaning else {
