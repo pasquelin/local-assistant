@@ -1,0 +1,9 @@
+{
+  "about": "The program stops before its first answer: the start fails",
+  "application": {"name": "Little Library", "actions": [{"id": "list_loans", "title": "List the loans", "operation": "read"}, {"id": "extend_loan", "title": "Extend a loan", "operation": "write"}]},
+  "start": {"fails": "unknown field `colour`"},
+  "calls": [],
+  "exchange": [
+    {"exit": {"code": 2, "says": "wrong settings: unknown field `colour`"}}
+  ]
+}

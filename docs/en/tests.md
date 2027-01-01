@@ -15,7 +15,7 @@
 - **Conversation bench**: a complete scenario on the example application. It measures the result, the questions and the approvals.
 - **Example application**: `npm test` in `examples/electron` uses the real window. It corrects a card, stops a request, then starts another one.
 
-Each SDK has its tests without a model in `sdk/<language>/test`, and a small application in `examples/`. All use the same fictional library.
+Each SDK plays all the exchanges of [`sdk/conformity`](../../sdk/conformity), without a model. It also has its own tests, and a small application in `examples/`. All use the same fictional library.
 
 Code tests use a **false model**: it gives answers written in advance, errors included. Online services are replaced by recorded exchanges, without any secret.
 

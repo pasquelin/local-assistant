@@ -5,3 +5,11 @@ node_modules/
 .DS_Store
 target/
 dist/
+__pycache__/
+*.egg-info/
+.mypy_cache/
+bin/
+obj/
+.gradle/
+.kotlin/
+build/

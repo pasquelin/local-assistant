@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "local-assistant"
+version = "0.1.0"
+description = "Give a Python program a private AI assistant"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.10"
+dependencies = []
+classifiers = ["Typing :: Typed", "Private :: Do Not Upload"]
+
+[tool.setuptools]
+packages = ["local_assistant"]
+
+[tool.setuptools.package-data]
+local_assistant = ["py.typed"]
+
+[tool.mypy]
+strict = true
+files = ["local_assistant", "tests", "../../examples/python"]
+mypy_path = "."

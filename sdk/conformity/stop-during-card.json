@@ -1,0 +1,29 @@
+{
+  "about": "A card answered after a stop is a no, and the next request works",
+  "application": {"name": "Little Library", "actions": [{"id": "list_loans", "title": "List the loans", "operation": "read"}, {"id": "extend_loan", "title": "Extend a loan", "operation": "write"}]},
+  "calls": [
+    {"call": "open", "gives": []},
+    {"call": "ask", "with": "Extend the loan of Dune by 10 days", "gives": "stopped"},
+    {"call": "ask", "with": "Again", "gives": "done"}
+  ],
+  "approve": [
+    {"card": {"id": "extend_loan", "action": "Extend a loan", "effect": "", "isFinal": false, "isRepeated": false, "lines": [{"label": "loanId", "value": "Dune (loan-7)"}], "fields": [{"name": "days", "label": "Days", "value": 10, "schema": {"type": "integer", "minimum": 1, "maximum": 30}}]}, "during": [{"call": "stop"}], "gives": {"days": 10}},
+    {"card": {"id": "extend_loan", "action": "Extend a loan", "effect": "", "isFinal": false, "isRepeated": false, "lines": [{"label": "loanId", "value": "Dune (loan-7)"}], "fields": [{"name": "days", "label": "Days", "value": 10, "schema": {"type": "integer", "minimum": 1, "maximum": 30}}]}, "gives": {"days": 10}}
+  ],
+  "exchange": [
+    {"get": [{"jsonrpc": "2.0", "id": "$start", "method": "initialize", "params": {"protocolVersion": 1, "clientCapabilities": {"elicitation": {"form": {}}}}}]},
+    {"send": {"jsonrpc": "2.0", "id": "$start", "result": {"protocolVersion": 1, "agentCapabilities": {"loadSession": false, "mcpCapabilities": {"http": true, "sse": false}}, "authMethods": [], "agentInfo": {"name": "local-assistant", "version": "0.1.0"}}}},
+    {"get": [{"jsonrpc": "2.0", "id": "$open", "method": "session/new", "params": {"mcpServers": [], "_meta": {"local-assistant/application": {"name": "Little Library", "actions": [{"id": "list_loans", "title": "List the loans", "operation": "read"}, {"id": "extend_loan", "title": "Extend a loan", "operation": "write"}]}}}}]},
+    {"send": {"jsonrpc": "2.0", "id": "$open", "result": {"sessionId": "session-1", "configOptions": [], "_meta": {"local-assistant/problems": []}}}},
+    {"get": [{"jsonrpc": "2.0", "id": "$ask", "method": "session/prompt", "params": {"sessionId": "session-1", "prompt": [{"type": "text", "text": "Extend the loan of Dune by 10 days"}]}}]},
+    {"send": {"jsonrpc": "2.0", "id": "card-1", "method": "elicitation/create", "params": {"mode": "form", "sessionId": "session-1", "message": "Read, then choose", "requestedSchema": {"type": "object", "properties": {"days": {"type": "integer", "default": 10}}, "required": ["days"]}, "_meta": {"local-assistant/approval": {"id": "extend_loan", "action": "Extend a loan", "effect": "", "isFinal": false, "isRepeated": false, "lines": [{"label": "loanId", "value": "Dune (loan-7)"}], "fields": [{"name": "days", "label": "Days", "value": 10, "schema": {"type": "integer", "minimum": 1, "maximum": 30}}]}}}}},
+    {"get": [{"jsonrpc": "2.0", "method": "session/cancel", "params": {"sessionId": "session-1"}}, {"jsonrpc": "2.0", "id": "card-1", "result": {"action": "decline", "content": null}}]},
+    {"send": {"jsonrpc": "2.0", "id": "card-2", "method": "elicitation/create", "params": {"mode": "form", "sessionId": "session-1", "message": "Read, then choose", "requestedSchema": {"type": "object", "properties": {"days": {"type": "integer", "default": 10}}, "required": ["days"]}, "_meta": {"local-assistant/approval": {"id": "extend_loan", "action": "Extend a loan", "effect": "", "isFinal": false, "isRepeated": false, "lines": [{"label": "loanId", "value": "Dune (loan-7)"}], "fields": [{"name": "days", "label": "Days", "value": 10, "schema": {"type": "integer", "minimum": 1, "maximum": 30}}]}}}}},
+    {"get": [{"jsonrpc": "2.0", "id": "card-2", "result": {"action": "decline", "content": null}}]},
+    {"send": {"jsonrpc": "2.0", "id": "$ask", "result": {"stopReason": "cancelled"}}},
+    {"get": [{"jsonrpc": "2.0", "id": "$again", "method": "session/prompt", "params": {"sessionId": "session-1", "prompt": [{"type": "text", "text": "Again"}]}}]},
+    {"send": {"jsonrpc": "2.0", "id": "card-3", "method": "elicitation/create", "params": {"mode": "form", "sessionId": "session-1", "message": "Read, then choose", "requestedSchema": {"type": "object", "properties": {"days": {"type": "integer", "default": 10}}, "required": ["days"]}, "_meta": {"local-assistant/approval": {"id": "extend_loan", "action": "Extend a loan", "effect": "", "isFinal": false, "isRepeated": false, "lines": [{"label": "loanId", "value": "Dune (loan-7)"}], "fields": [{"name": "days", "label": "Days", "value": 10, "schema": {"type": "integer", "minimum": 1, "maximum": 30}}]}}}}},
+    {"get": [{"jsonrpc": "2.0", "id": "card-3", "result": {"action": "accept", "content": {"days": 10}}}]},
+    {"send": {"jsonrpc": "2.0", "id": "$again", "result": {"stopReason": "end_turn"}}}
+  ]
+}

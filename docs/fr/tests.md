@@ -15,7 +15,7 @@
 - **Banc de conversation** : un scénario complet sur l'application d'exemple. Il mesure le résultat, les questions et les accords.
 - **Application d'exemple** : `npm test` dans `examples/electron` emploie la vraie fenêtre. Il corrige une carte, arrête une demande, puis en lance une autre.
 
-Chaque SDK a ses tests sans modèle dans `sdk/<langage>/test`, et une petite application dans `examples/`. Toutes emploient la même bibliothèque fictive.
+Chaque SDK joue tous les échanges de [`sdk/conformity`](../../sdk/conformity), sans modèle. Il a aussi ses propres tests, et une petite application dans `examples/`. Toutes emploient la même bibliothèque fictive.
 
 Les tests du code emploient un **faux modèle** : il donne des réponses écrites à l'avance, erreurs comprises. Des échanges enregistrés, sans aucun secret, remplacent les services en ligne.
 

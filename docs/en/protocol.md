@@ -79,6 +79,103 @@ await assistant.close()
 
 `stop()` stops the request and closes its card. `useModel(id)` changes the model and keeps the conversation.
 
+## With Rust and Tauri
+
+The SDK is in [`sdk/rust`](../../sdk/rust). It needs Tokio. A complete application is in [`examples/rust`](../../examples/rust).
+
+```rust
+use local_assistant_sdk::{Error, LocalAssistant, Options};
+
+let options = Options {
+    program: "/path/local-assistant".into(),
+    application: serde_json::from_str(include_str!("application.json"))?,
+    ..Options::default()
+};
+// `desk` implements `Host`: run, approve and ask are required.
+let assistant = LocalAssistant::start(options, desk).await?;
+match assistant.open().await {
+    Ok(_) => {}
+    // Show the models, ask the person, then: assistant.download_model(&id).await?
+    Err(Error::MissingModels(models)) => show(models),
+    Err(error) => return Err(error.into()),
+}
+assistant.ask("Extend the loan of Dune by 10 days").await?;
+assistant.close().await;
+```
+
+When the person stops the request, the future of the card is dropped: close its window there. A card that panics refuses.
+
+## With Python
+
+The SDK is in [`sdk/python`](../../sdk/python). It uses asyncio, and no other package. A complete program is in [`examples/python`](../../examples/python).
+
+```python
+from local_assistant import LocalAssistant, MissingModels
+
+async with await LocalAssistant.start(
+    program="/path/local-assistant",
+    application=application,
+    run=library.run,
+    approve=show_card,  # None refuses
+    ask=show_form,  # None closes
+    on_event=show_event,
+) as assistant:
+    try:
+        await assistant.open()
+    except MissingModels as error:
+        ...  # Show error.models, ask the person, then: await assistant.download_model(id)
+    await assistant.ask("Extend the loan of Dune by 10 days")
+```
+
+When the person stops the request, the card is cancelled (`asyncio.CancelledError`): close its window there.
+
+## With C#
+
+The SDK is in [`sdk/csharp`](../../sdk/csharp). It needs .NET 10, and no other package. A complete program is in [`examples/csharp`](../../examples/csharp).
+
+```csharp
+await using var assistant = await AssistantClient.StartAsync(
+    new AssistantOptions("/path/local-assistant", Application.Parse(json)),
+    desk); // IAssistantHost: RunAsync, ApproveAsync, AskAsync
+try
+{
+    await assistant.OpenAsync();
+}
+catch (MissingModelsException missing)
+{
+    // Show missing.Models, ask the person, then: await assistant.DownloadModelAsync(id)
+}
+await assistant.AskAsync("Extend the loan of Dune by 10 days");
+```
+
+When the person stops the request, the token of the card is cancelled: close its window there.
+
+## With Java and Kotlin
+
+The same library serves both. It is in [`sdk/java`](../../sdk/java), and needs Java 17 and Gson. Complete programs are in [`examples/java`](../../examples/java) and [`examples/kotlin`](../../examples/kotlin).
+
+```java
+var options = new Options(Path.of("/path/local-assistant"), application);
+// desk: run, approve, ask
+try (var assistant = LocalAssistant.start(options, desk)) {
+    try {
+        assistant.open();
+    } catch (MissingModelsException missing) {
+        // Show missing.models(), ask the person, then: assistant.downloadModel(id)
+    }
+    assistant.ask("Extend the loan of Dune by 10 days");
+}
+```
+
+The methods wait for the program: do not call them from the thread of a window. When the person stops the request, `StopSignal` runs the function given to `onStop`: close the card there.
+
+## The same in every SDK
+
+- The calls of the SDKs for C# and Java do not arrive on the thread of a window: go back to it before you show a card.
+- A card can call `open` or `close`. The display of an event must not wait for the assistant.
+- A field absent from the answer of a card keeps its value. A field without a value is refused.
+- An error in the display is given to the application, and does not stop the request.
+
 ## Without an SDK
 
 | Message | Direction | Content |

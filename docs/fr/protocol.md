@@ -79,6 +79,103 @@ await assistant.close()
 
 `stop()` arrête la demande et ferme sa carte. `useModel(id)` change le modèle et garde la conversation.
 
+## Avec Rust et Tauri
+
+Le SDK est dans [`sdk/rust`](../../sdk/rust). Il a besoin de Tokio. Une application complète est dans [`examples/rust`](../../examples/rust).
+
+```rust
+use local_assistant_sdk::{Error, LocalAssistant, Options};
+
+let options = Options {
+    program: "/path/local-assistant".into(),
+    application: serde_json::from_str(include_str!("application.json"))?,
+    ..Options::default()
+};
+// `desk` met en œuvre `Host` : run, approve et ask sont obligatoires.
+let assistant = LocalAssistant::start(options, desk).await?;
+match assistant.open().await {
+    Ok(_) => {}
+    // Montre les modèles, demande à la personne, puis : assistant.download_model(&id).await?
+    Err(Error::MissingModels(models)) => show(models),
+    Err(error) => return Err(error.into()),
+}
+assistant.ask("Extend the loan of Dune by 10 days").await?;
+assistant.close().await;
+```
+
+Quand la personne arrête la demande, la carte est abandonnée (*future dropped*) : ferme alors sa fenêtre. Une carte qui s'arrête sur une erreur refuse.
+
+## Avec Python
+
+Le SDK est dans [`sdk/python`](../../sdk/python). Il emploie asyncio, et aucun autre paquet. Un programme complet est dans [`examples/python`](../../examples/python).
+
+```python
+from local_assistant import LocalAssistant, MissingModels
+
+async with await LocalAssistant.start(
+    program="/path/local-assistant",
+    application=application,
+    run=library.run,
+    approve=show_card,  # None refuse
+    ask=show_form,  # None ferme
+    on_event=show_event,
+) as assistant:
+    try:
+        await assistant.open()
+    except MissingModels as error:
+        ...  # Montre error.models, demande à la personne, puis : await assistant.download_model(id)
+    await assistant.ask("Extend the loan of Dune by 10 days")
+```
+
+Quand la personne arrête la demande, la carte est annulée (`asyncio.CancelledError`) : ferme alors sa fenêtre.
+
+## Avec C#
+
+Le SDK est dans [`sdk/csharp`](../../sdk/csharp). Il a besoin de .NET 10, et d'aucun autre paquet. Un programme complet est dans [`examples/csharp`](../../examples/csharp).
+
+```csharp
+await using var assistant = await AssistantClient.StartAsync(
+    new AssistantOptions("/path/local-assistant", Application.Parse(json)),
+    desk); // IAssistantHost: RunAsync, ApproveAsync, AskAsync
+try
+{
+    await assistant.OpenAsync();
+}
+catch (MissingModelsException missing)
+{
+    // Montre missing.Models, demande à la personne, puis : await assistant.DownloadModelAsync(id)
+}
+await assistant.AskAsync("Extend the loan of Dune by 10 days");
+```
+
+Quand la personne arrête la demande, le jeton (*token*) de la carte est annulé : ferme alors sa fenêtre.
+
+## Avec Java et Kotlin
+
+La même bibliothèque sert les deux. Elle est dans [`sdk/java`](../../sdk/java), et a besoin de Java 17 et de Gson. Des programmes complets sont dans [`examples/java`](../../examples/java) et [`examples/kotlin`](../../examples/kotlin).
+
+```java
+var options = new Options(Path.of("/path/local-assistant"), application);
+// desk: run, approve, ask
+try (var assistant = LocalAssistant.start(options, desk)) {
+    try {
+        assistant.open();
+    } catch (MissingModelsException missing) {
+        // Montre missing.models(), demande à la personne, puis : assistant.downloadModel(id)
+    }
+    assistant.ask("Extend the loan of Dune by 10 days");
+}
+```
+
+Les méthodes attendent le programme : ne les appelle pas depuis le fil d'une fenêtre (*thread*). Quand la personne arrête la demande, `StopSignal` lance la fonction donnée à `onStop` : ferme alors la carte.
+
+## Pareil dans chaque SDK
+
+- Les appels des SDK C# et Java n'arrivent pas sur le fil d'une fenêtre : reviens dessus avant de montrer une carte.
+- Une carte peut appeler `open` ou `close`. L'affichage d'un événement ne doit pas attendre l'assistant.
+- Un champ absent de la réponse d'une carte garde sa valeur. Un champ sans valeur est refusé.
+- Une erreur de l'affichage est donnée à l'application, et n'arrête pas la demande.
+
 ## Sans SDK
 
 | Message | Sens | Contenu |

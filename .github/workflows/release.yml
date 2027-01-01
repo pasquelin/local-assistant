@@ -29,6 +29,7 @@ jobs:
           sdk=$(jq -r .version sdk/typescript/package.json)
           test "$TAG" = "v$program" && test "$TAG" = "v$sdk"
       # No cache: what is published comes only from this commit.
+      - run: cargo build --workspace --locked
       - run: cargo test --workspace --locked
       - run: cargo build --release --locked -p local-assistant
       - name: Prepare the files

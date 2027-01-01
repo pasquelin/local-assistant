@@ -1,0 +1,23 @@
+{
+  "about": "The MCP servers are given, the one that does not answer is named, and the model changes",
+  "application": {"name": "Little Library", "actions": [{"id": "list_loans", "title": "List the loans", "operation": "read"}, {"id": "extend_loan", "title": "Extend a loan", "operation": "write"}]},
+  "servers": [
+    {"name": "files", "command": "files-server", "args": ["--read"], "env": {"FOLDER": "/tmp"}},
+    {"name": "web", "url": "https://example.test/mcp", "headers": {"X-Key": "abc"}}
+  ],
+  "calls": [
+    {"call": "open", "gives": ["files: no answer"]},
+    {"call": "useModel", "with": "other"},
+    {"call": "useModel", "with": "unknown", "fails": "unknown model"}
+  ],
+  "exchange": [
+    {"get": [{"jsonrpc": "2.0", "id": "$start", "method": "initialize", "params": {"protocolVersion": 1, "clientCapabilities": {"elicitation": {"form": {}}}}}]},
+    {"send": {"jsonrpc": "2.0", "id": "$start", "result": {"protocolVersion": 1, "agentCapabilities": {"loadSession": false, "mcpCapabilities": {"http": true, "sse": false}}, "authMethods": [], "agentInfo": {"name": "local-assistant", "version": "0.1.0"}}}},
+    {"get": [{"jsonrpc": "2.0", "id": "$open", "method": "session/new", "params": {"mcpServers": [{"name": "files", "command": "files-server", "args": ["--read"], "env": [{"name": "FOLDER", "value": "/tmp"}]}, {"type": "http", "name": "web", "url": "https://example.test/mcp", "headers": [{"name": "X-Key", "value": "abc"}]}], "_meta": {"local-assistant/application": {"name": "Little Library", "actions": [{"id": "list_loans", "title": "List the loans", "operation": "read"}, {"id": "extend_loan", "title": "Extend a loan", "operation": "write"}]}}}}]},
+    {"send": {"jsonrpc": "2.0", "id": "$open", "result": {"sessionId": "session-1", "configOptions": [], "_meta": {"local-assistant/problems": ["files: no answer"]}}}},
+    {"get": [{"jsonrpc": "2.0", "id": "$m", "method": "session/set_config_option", "params": {"sessionId": "session-1", "configId": "model", "value": "other"}}]},
+    {"send": {"jsonrpc": "2.0", "id": "$m", "result": {"configOptions": []}}},
+    {"get": [{"jsonrpc": "2.0", "id": "$n", "method": "session/set_config_option", "params": {"sessionId": "session-1", "configId": "model", "value": "unknown"}}]},
+    {"send": {"jsonrpc": "2.0", "id": "$n", "error": {"code": -32602, "message": "Invalid params", "data": "unknown model"}}}
+  ]
+}

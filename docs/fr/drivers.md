@@ -59,11 +59,11 @@ Tous les SDK emploient le même protocole. Les premiers couvrent les langages le
 | Swift | macOS | Sur demande |
 | Go | Outils, serveurs | Sur demande |
 
-Si l'essai d'ACP réussit, ses kits existants font une partie du travail. Un SDK ajoute alors seulement le lancement du programme, les actions et la carte d'accord. Aucun kit ACP officiel n'a été trouvé pour C# : ce SDK demande plus de travail.
+Chaque SDK de ce tableau existe, sauf ceux sur demande. Le SDK TypeScript emploie le kit ACP officiel. Chaque autre SDK contient la petite partie du protocole dont il a besoin : cela marche dans chaque langage, et n'ajoute presque aucune dépendance.
 
 ## Conformité
 
-Un seul jeu d'échanges enregistrés contrôle chaque SDK. Un SDK est accepté quand il donne les messages attendus, refus compris.
+Un seul jeu d'échanges enregistrés, dans [`sdk/conformity`](../../sdk/conformity), contrôle chaque SDK. Un SDK est accepté quand il donne les messages attendus, refus compris. Un nouveau cas contrôle alors tous les SDK.
 
 ## Ce qu'une application fournit toujours
 

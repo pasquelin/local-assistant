@@ -18,7 +18,7 @@
 
 ---
 
-> **Status: first version, on macOS with Apple silicon.** The engine, the terminal, the TypeScript SDK and the Electron example work. [Take the program or build it](docs/en/terminal.md#install). Online models, Windows and Linux come later.
+> **Status: first version, on macOS with Apple silicon.** The engine, the terminal and the SDKs for TypeScript, Rust, Python, C#, Java and Kotlin work, each with an example. [Take the program or build it](docs/en/terminal.md#install). Online models, Windows and Linux come later.
 
 ## What it does
 
@@ -38,9 +38,9 @@ It works like a coding agent in a terminal, with two differences. It acts on **y
 |---|---|---|
 | Terminal | A command, to try and measure without an application | Works |
 | Electron | A separate process, linked to the window | Works |
-| Rust, Tauri | A program shipped with the application, or the engine as a library | Works as a library |
+| Rust, Tauri | A program shipped with the application, or the engine as a library | Rust works, Tauri to be tried |
 | Web page | A service on the computer; WebAssembly to be tried | Under study |
-| Other languages | Small SDKs on one shared protocol | TypeScript works |
+| Other languages | Small SDKs on one shared protocol | TypeScript, Rust, Python, C#, Java and Kotlin work |
 
 ## What your application brings
 
