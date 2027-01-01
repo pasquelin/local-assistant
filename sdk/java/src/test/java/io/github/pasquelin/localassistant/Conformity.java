@@ -107,7 +107,6 @@ class Conformity implements Host {
             }
         });
         asking.start();
-        var isBlocked = isWriting();
         var closing = new Thread(assistant::close);
         closing.setDaemon(true);
         var isShown = shown.await(8, TimeUnit.SECONDS);
@@ -143,6 +142,7 @@ class Conformity implements Host {
         opening.start();
         var limit = System.nanoTime() + 20_000_000_000L;
         while (!isWriting() && System.nanoTime() < limit) Thread.sleep(20);
+        var isBlocked = isWriting();
         var closing = new Thread(assistant::close);
         closing.setDaemon(true);
         closing.start();
