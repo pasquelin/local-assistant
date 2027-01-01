@@ -44,6 +44,16 @@ Sans autre choix, il ouvre la bibliothèque d'exemple : *Prolonge de 10 jours le
 - Sans vrai terminal (un tube, un script), des lettres et des numéros remplacent les flèches : `o`, `c`, `1, 3`.
 - `Ctrl+C` arrête la demande en cours. `Ctrl+D` ferme.
 
+## Conversations gardées
+
+Avec le réglage `conversation.keep`, chaque conversation reste sur cet ordinateur. `/conversations` en continue une ancienne.
+
+```bash
+local-assistant --resume ID                # continue cette conversation
+local-assistant conversations              # en donne la liste
+local-assistant conversations delete ID    # les efface
+```
+
 ## Modèle en ligne
 
 Avec le réglage `online.allowed`, `/model online` montre ce qui quitte l'ordinateur, puis demande l'accord et la clé. Lis [les réglages](settings.md#modèle-en-ligne).

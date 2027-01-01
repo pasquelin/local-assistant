@@ -100,19 +100,47 @@ public sealed class AssistantClient : IAsyncDisposable
     /// <summary>Opens the models, and starts an empty conversation.</summary>
     /// <returns>The MCP servers that do not answer: the others work.</returns>
     /// <exception cref="MissingModelsException">A model is absent.</exception>
-    public async Task<IReadOnlyList<string>> OpenAsync()
+    public Task<IReadOnlyList<string>> OpenAsync() => StartAsync(null);
+
+    /// <summary>Continues a kept conversation, as <see cref="OpenAsync"/>.</summary>
+    /// <remarks>All that was said arrives first in <see cref="IAssistantHost.OnEvent"/>, with Person and Text.</remarks>
+    public Task<IReadOnlyList<string>> ResumeAsync(string conversation) => StartAsync(conversation);
+
+    /// <summary>The kept conversations of this application, the most recent first.</summary>
+    public async Task<IReadOnlyList<Conversation>> GetConversationsAsync()
+    {
+        var name = new JsonObject { ["local-assistant/name"] = _options.Application.Name };
+        var answer = await _link.RequestAsync("session/list", new() { ["_meta"] = name }).ConfigureAwait(false);
+        var all = answer?["sessions"]?.AsArray() ?? [];
+        return [.. all.Select(own => new Conversation(Word(own, "sessionId"), Word(own, "title"), Word(own, "updatedAt")))];
+
+        static string Word(JsonNode? own, string name) => own?[name]?.ToString() ?? "";
+    }
+
+    /// <summary>Deletes the file. The conversation closes if it is open.</summary>
+    public Task DeleteConversationAsync(string id) =>
+        _link.RequestAsync("session/delete", new() { ["sessionId"] = id });
+
+    private async Task<IReadOnlyList<string>> StartAsync(string? former)
     {
         // The program stops the former request: its card must not stay.
         CloseCard();
-        var answer = await _link.RequestAsync("session/new", new JsonObject
+        var request = new JsonObject
         {
             ["cwd"] = Environment.CurrentDirectory,
             ["mcpServers"] = new JsonArray([.. _options.McpServers.Select(ServerOf)]),
             ["_meta"] = new JsonObject { ["local-assistant/application"] = Wire.Write(_options.Application) },
-        }).ConfigureAwait(false);
+        };
+        if (former is not null)
+        {
+            request["sessionId"] = former;
+        }
+
+        var method = former is null ? "session/new" : "session/load";
+        var answer = await _link.RequestAsync(method, request).ConfigureAwait(false);
         lock (_lock)
         {
-            _session = answer?["sessionId"]?.GetValue<string>();
+            _session = former ?? answer?["sessionId"]?.GetValue<string>();
         }
 
         return answer?["_meta"]?["local-assistant/problems"] is JsonArray problems
@@ -245,6 +273,8 @@ public sealed class AssistantClient : IAsyncDisposable
         {
             case "agent_message_chunk":
                 return update["content"]?["text"] is { } text ? new AssistantEvent.Text(text.ToString()) : null;
+            case "user_message_chunk":
+                return update["content"]?["text"] is { } request ? new AssistantEvent.Person(request.ToString()) : null;
             case "tool_call":
                 var input = update["rawInput"] as JsonObject;
                 return new AssistantEvent.Started(

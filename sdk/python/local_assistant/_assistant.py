@@ -20,8 +20,10 @@ from .types import (
     Ended,
     Event,
     Field,
+    Conversation,
     Forgotten,
     Online,
+    Person,
     Json,
     Line,
     McpServer,
@@ -157,16 +159,40 @@ class LocalAssistant:
         # In its own task: `open` can be called from a card, and it closes this card.
         return await asyncio.shield(asyncio.create_task(self._open()))
 
-    async def _open(self) -> list[str]:
-        params = {
+    async def resume(self, conversation: str) -> list[str]:
+        """Continues a kept conversation, as `open`.
+
+        All that was said arrives first in `on_event`, with the events `Person` and `Text`.
+        """
+        return await asyncio.shield(asyncio.create_task(self._open(conversation)))
+
+    async def conversations(self) -> list[Conversation]:
+        """The kept conversations of this application, the most recent first."""
+        params = {"_meta": {"local-assistant/name": self._application["name"]}}
+        answer = await self._link.request("session/list", params)
+        return [
+            Conversation(own["sessionId"], own.get("title") or "", own.get("updatedAt") or "")
+            for own in answer["sessions"]
+        ]
+
+    async def delete_conversation(self, id: str) -> None:
+        """Deletes the file. The conversation closes if it is open."""
+        await self._link.request("session/delete", {"sessionId": id})
+
+    async def _open(self, conversation: str | None = None) -> list[str]:
+        params: dict[str, Json] = {
             "cwd": os.getcwd(),
             "mcpServers": [_server_of(server) for server in self._servers],
             "_meta": {"local-assistant/application": self._application},
         }
         # The program stops the former request: its card must not stay.
         self._close_cards()
-        answer = await self._link.request("session/new", params)
-        self._session = answer["sessionId"]
+        if conversation is None:
+            answer = await self._link.request("session/new", params)
+            self._session = answer["sessionId"]
+        else:
+            answer = await self._link.request("session/load", {"sessionId": conversation, **params})
+            self._session = conversation
         return list((answer.get("_meta") or {}).get("local-assistant/problems") or [])
 
     async def ask(self, request: str) -> Outcome:
@@ -414,9 +440,11 @@ def _approval_of(own: Json) -> Approval:
 
 def _event_of(update: Json) -> Event | None:
     kind = update.get("sessionUpdate")
-    if kind == "agent_message_chunk":
+    if kind in ("agent_message_chunk", "user_message_chunk"):
         text = update["content"].get("text")
-        return Text(text) if isinstance(text, str) else None
+        if not isinstance(text, str):
+            return None
+        return Text(text) if kind == "agent_message_chunk" else Person(text)
     if kind == "tool_call":
         own = update.get("rawInput") or {}
         is_change = update.get("kind") == "edit"

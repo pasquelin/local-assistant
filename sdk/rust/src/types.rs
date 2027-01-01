@@ -164,6 +164,15 @@ pub struct OnlineWarning {
     pub has_key: bool,
 }
 
+/// A conversation that the person keeps on this computer.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Conversation {
+    pub id: String,
+    pub title: String,
+    /// Date and time, ISO 8601.
+    pub changed: String,
+}
+
 /// The bytes already present of a download.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Progress {
@@ -199,6 +208,10 @@ pub enum Event {
     /// The memory was full: this number of old messages is forgotten. Tell the person.
     Forgotten {
         count: u64,
+    },
+    /// A former request, while a kept conversation opens again.
+    Person {
+        text: String,
     },
     /// The conversation leaves the computer for this request. Always show it.
     Online {

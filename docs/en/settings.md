@@ -83,8 +83,11 @@ A file with another fingerprint is refused and deleted. With another size, it co
 | `conversation.instructions` | Empty | Instructions added by the application |
 | `conversation.maxCalls` | 12 | Tool calls allowed for one request |
 | `conversation.toolAnswerLength` | 6,000 | Characters of a tool answer on one page |
+| `conversation.keep` | `false` | Keeps each conversation in a file on this computer |
 
-The conversation stays in memory. It is erased when the program closes.
+Without `conversation.keep`, the conversation stays in memory. It is erased when the program closes.
+
+With `conversation.keep`, the file is written after each answer. It contains the requests, the answers, and the data that the assistant read. Read [what this file contains](security.md#kept-conversations).
 
 ## Search
 
@@ -122,4 +125,4 @@ local-assistant --set online.allowed=true --set models.conversation=online
 
 ## Planned
 
-These settings do not exist yet: kept conversations, log.
+This setting does not exist yet: log.

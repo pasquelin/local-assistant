@@ -197,11 +197,26 @@ Lis la clé dans une fenêtre du système ou dans le programme principal, jamais
 
 Les noms suivent le langage : `accept_online` en Rust et en Python, `AcceptOnlineAsync` en C#, `acceptOnline` en Java et en Kotlin.
 
+## Conversations gardées
+
+Avec le réglage `conversation.keep`, le moteur garde chaque conversation sur cet ordinateur. Chaque SDK liste, continue et efface celles de l'application :
+
+| TypeScript | Rust, Python | C# | Java, Kotlin |
+|---|---|---|---|
+| `conversations()` | `conversations()` | `GetConversationsAsync()` | `conversations()` |
+| `resume(id)` | `resume(id)` | `ResumeAsync(id)` | `resume(id)` |
+| `deleteConversation(id)` | `delete_conversation(id)` | `DeleteConversationAsync(id)` | `deleteConversation(id)` |
+
+`resume` remplace `open`. D'abord, les événements `person` et `text` donnent tout ce qui a été dit : remplis ta page avec eux. Ensuite, `ask` continue. Sans le réglage, la liste est vide. Lis [ce que contient un fichier](security.md#conversations-gardées).
+
 ## Sans SDK
 
 | Message | Sens | Contenu |
 |---|---|---|
 | `session/new` | Vers le moteur | Application dans `_meta["local-assistant/application"]` ; serveurs MCP dans `mcpServers` |
+| `session/load` | Vers le moteur | Comme `session/new`, avec le `sessionId` d'une conversation gardée. L'ancien échange arrive avant la réponse |
+| `session/list` | Vers le moteur | Conversations gardées de l'application nommée dans `_meta["local-assistant/name"]` |
+| `session/delete` | Vers le moteur | Standard. Ferme la conversation si elle est ouverte |
 | `session/prompt`, `session/cancel` | Vers le moteur | Standard |
 | `session/set_config_option` | Vers le moteur | Option `model` : identifiant d'un modèle de conversation |
 | `_local-assistant/run` | Vers l'application | `sessionId`, `action`, `values`. Réponse : `text`, `isError` |

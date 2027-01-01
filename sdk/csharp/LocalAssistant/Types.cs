@@ -113,6 +113,9 @@ public sealed record Model(
 /// <remarks>HasKey: a key is already in the protected storage of the system.</remarks>
 public sealed record OnlineWarning(string Address, string Model, string Text, bool HasKey);
 
+/// <summary>A conversation that the person keeps on this computer. Changed: date and time, ISO 8601.</summary>
+public sealed record Conversation(string Id, string Title, string Changed);
+
 /// <summary>The bytes already present of a download.</summary>
 public sealed record DownloadProgress(string Id, long Present, long Bytes);
 
@@ -131,6 +134,9 @@ public abstract record AssistantEvent
 
     /// <summary>The memory was full: this number of old messages is forgotten. Tell the person.</summary>
     public sealed record Forgotten(int Count) : AssistantEvent;
+
+    /// <summary>A former request, while a kept conversation opens again.</summary>
+    public sealed record Person(string Value) : AssistantEvent;
 
     /// <summary>The conversation leaves the computer for this request. Always show it.</summary>
     public sealed record Online(string Address, string Model) : AssistantEvent;

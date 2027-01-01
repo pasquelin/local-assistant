@@ -1,0 +1,36 @@
+{
+  "about": "A kept conversation is listed, continued and deleted",
+  "application": {"name": "Little Library", "actions": [{"id": "list_loans", "title": "List the loans", "operation": "read"}, {"id": "extend_loan", "title": "Extend a loan", "operation": "write"}]},
+  "calls": [
+    {"call": "conversations", "gives": [{"id": "k-1", "title": "Which loans?", "changed": "2030-01-01T10:00:00Z"}]},
+    {"call": "resume", "with": "other", "fails": "no conversation has the name other"},
+    {"call": "resume", "with": "k-1", "gives": ["a server"]},
+    {"call": "ask", "with": "And now?", "gives": "done"},
+    {"call": "deleteConversation", "with": "k-1"},
+    {"call": "conversations", "gives": []}
+  ],
+  "events": [
+    {"type": "person", "text": "Which loans?"},
+    {"type": "text", "text": "Dune."},
+    {"type": "text", "text": "None."}
+  ],
+  "exchange": [
+    {"get": [{"jsonrpc": "2.0", "id": "$start", "method": "initialize", "params": {"protocolVersion": 1, "clientCapabilities": {"elicitation": {"form": {}}}}}]},
+    {"send": {"jsonrpc": "2.0", "id": "$start", "result": {"protocolVersion": 1, "agentCapabilities": {"loadSession": false, "mcpCapabilities": {"http": true, "sse": false}}, "authMethods": [], "agentInfo": {"name": "local-assistant", "version": "0.1.0"}}}},
+    {"get": [{"jsonrpc": "2.0", "id": "$a", "method": "session/list", "params": {"_meta": {"local-assistant/name": "Little Library"}}}]},
+    {"send": {"jsonrpc": "2.0", "id": "$a", "result": {"sessions": [{"sessionId": "k-1", "cwd": "/", "title": "Which loans?", "updatedAt": "2030-01-01T10:00:00Z"}]}}},
+    {"get": [{"jsonrpc": "2.0", "id": "$b", "method": "session/load", "params": {"sessionId": "other", "mcpServers": [], "_meta": {"local-assistant/application": {"name": "Little Library", "actions": [{"id": "list_loans", "title": "List the loans", "operation": "read"}, {"id": "extend_loan", "title": "Extend a loan", "operation": "write"}]}}}}]},
+    {"send": {"jsonrpc": "2.0", "id": "$b", "error": {"code": -32602, "message": "Invalid params", "data": "no conversation has the name other"}}},
+    {"get": [{"jsonrpc": "2.0", "id": "$c", "method": "session/load", "params": {"sessionId": "k-1", "mcpServers": [], "_meta": {"local-assistant/application": {"name": "Little Library", "actions": [{"id": "list_loans", "title": "List the loans", "operation": "read"}, {"id": "extend_loan", "title": "Extend a loan", "operation": "write"}]}}}}]},
+    {"send": {"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "k-1", "update": {"sessionUpdate": "user_message_chunk", "content": {"type": "text", "text": "Which loans?"}}}}},
+    {"send": {"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "k-1", "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Dune."}}}}},
+    {"send": {"jsonrpc": "2.0", "id": "$c", "result": {"configOptions": [], "_meta": {"local-assistant/problems": ["a server"]}}}},
+    {"get": [{"jsonrpc": "2.0", "id": "$d", "method": "session/prompt", "params": {"sessionId": "k-1", "prompt": [{"type": "text", "text": "And now?"}]}}]},
+    {"send": {"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "k-1", "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "None."}}}}},
+    {"send": {"jsonrpc": "2.0", "id": "$d", "result": {"stopReason": "end_turn"}}},
+    {"get": [{"jsonrpc": "2.0", "id": "$e", "method": "session/delete", "params": {"sessionId": "k-1"}}]},
+    {"send": {"jsonrpc": "2.0", "id": "$e", "result": {}}},
+    {"get": [{"jsonrpc": "2.0", "id": "$f", "method": "session/list", "params": {}}]},
+    {"send": {"jsonrpc": "2.0", "id": "$f", "result": {"sessions": []}}}
+  ]
+}

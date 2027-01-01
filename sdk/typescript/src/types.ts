@@ -70,9 +70,14 @@ export type OnlineWarning = {
   hasKey: boolean
 }
 
+/** A conversation that the person keeps on this computer. `changed`: date and time, ISO 8601. */
+export type Conversation = { id: string; title: string; changed: string }
+
 export type Progress = { id: string; present: number; bytes: number }
 
 export type AssistantEvent =
+  /** A former request, while a kept conversation opens again. */
+  | { type: 'person'; text: string }
   | { type: 'text'; text: string }
   | { type: 'started'; id: string; title: string; isChange: boolean; action?: string; values?: Json }
   | { type: 'ended'; id: string; isDone: boolean }

@@ -96,6 +96,7 @@ class Player:
             "downloadModel": "download_model",
             "stopDownload": "stop_download",
             "removeModel": "remove_model",
+            "deleteConversation": "delete_conversation",
             "acceptOnline": "accept_online",
             "refuseOnline": "refuse_online",
         }

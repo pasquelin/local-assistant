@@ -83,8 +83,11 @@ Un fichier d'une autre empreinte est refusé et effacé. D'une autre taille, il 
 | `conversation.instructions` | Vide | Consignes ajoutées par l'application |
 | `conversation.maxCalls` | 12 | Appels d'outil permis pour une demande |
 | `conversation.toolAnswerLength` | 6 000 | Caractères d'une réponse d'outil sur une page |
+| `conversation.keep` | `false` | Garde chaque conversation dans un fichier de cet ordinateur |
 
-La conversation reste en mémoire. Elle est effacée quand le programme se ferme.
+Sans `conversation.keep`, la conversation reste en mémoire. Elle est effacée quand le programme se ferme.
+
+Avec `conversation.keep`, le fichier est écrit après chaque réponse. Il contient les demandes, les réponses et les données que l'assistant a lues. Lis [ce que contient ce fichier](security.md#conversations-gardées).
 
 ## Recherche
 
@@ -122,4 +125,4 @@ local-assistant --set online.allowed=true --set models.conversation=online
 
 ## Prévu
 
-Ces réglages n'existent pas encore : conversations gardées, journal.
+Ce réglage n'existe pas encore : journal.

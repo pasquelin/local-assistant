@@ -36,6 +36,14 @@ The assistant has no rights of its own. It acts with the session of the person. 
 - The assistant never goes from local to online by itself, even after a failure.
 - The key stays in the protected storage of the system. It never goes to a page or to the log.
 
+## Kept conversations
+
+- Nothing is kept by default. The setting `conversation.keep` allows it.
+- A file contains all the exchange, with the data read in the application. It is not encrypted: the session of the computer protects it. Only the user of this session can read it.
+- An application receives only its own conversations. It gives its name itself: this separates the lists, it does not stop another program of the same person.
+- `local-assistant conversations delete ID` deletes a file at once.
+- A conversation begun with a local model can continue with an online model, after the agreement. The former exchange then leaves the computer too.
+
 ## Local service
 
 These rules apply when a web page talks to a service on the computer:

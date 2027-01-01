@@ -44,6 +44,16 @@ Without another choice, it opens the example library: *Extend the loan of Dune f
 - Without a real terminal (a pipe, a script), letters and numbers replace the arrows: `y`, `c`, `1, 3`.
 - `Ctrl+C` stops the current request. `Ctrl+D` closes.
 
+## Kept conversations
+
+With the setting `conversation.keep`, each conversation stays on this computer. `/conversations` continues a former one.
+
+```bash
+local-assistant --resume ID                # continues this conversation
+local-assistant conversations              # lists them
+local-assistant conversations delete ID    # deletes them
+```
+
 ## Online model
 
 With the setting `online.allowed`, `/model online` shows what leaves the computer, then asks for the agreement and the key. Read [the settings](settings.md#online-model).

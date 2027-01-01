@@ -202,8 +202,41 @@ impl<H: Host> LocalAssistant<H> {
     /// and with `OnlineNotAccepted` if the person must agree first.
     /// Gives the MCP servers that do not answer: the others work.
     pub async fn open(&self) -> Result<Vec<String>, Error> {
+        self.start_conversation(None).await
+    }
+
+    /// Continues a kept conversation, as `open`. All that was said arrives first in `Host::event`,
+    /// with `Event::Person` and `Event::Text`.
+    pub async fn resume(&self, conversation: &str) -> Result<Vec<String>, Error> {
+        self.start_conversation(Some(conversation.to_owned())).await
+    }
+
+    /// The kept conversations of this application, the most recent first.
+    pub async fn conversations(&self) -> Result<Vec<Conversation>, Error> {
+        let params = json!({ "_meta": { "local-assistant/name": self.options.application.name } });
+        let answer: Value = self.shared.link.request("session/list", params).await?;
+        let text = |own: &Value, name: &str| own[name].as_str().unwrap_or_default().to_owned();
+        let all = answer["sessions"].as_array().into_iter().flatten();
+        Ok(all
+            .map(|own| Conversation {
+                id: text(own, "sessionId"),
+                title: text(own, "title"),
+                changed: text(own, "updatedAt"),
+            })
+            .collect())
+    }
+
+    /// Deletes the file. The conversation closes if it is open.
+    pub async fn delete_conversation(&self, id: &str) -> Result<(), Error> {
+        let params = json!({ "sessionId": id });
+        let link = &self.shared.link;
+        link.request::<Value>("session/delete", params).await?;
+        Ok(())
+    }
+
+    async fn start_conversation(&self, former: Option<String>) -> Result<Vec<String>, Error> {
         let servers: Vec<_> = self.options.mcp_servers.iter().map(server_of).collect();
-        let params = json!({
+        let mut params = json!({
             "cwd": env::current_dir().unwrap_or_else(|_| env::temp_dir()),
             "mcpServers": servers,
             "_meta": { "local-assistant/application": self.options.application },
@@ -213,9 +246,16 @@ impl<H: Host> LocalAssistant<H> {
         let shared = self.shared.clone();
         // In its own task: `open` can be called from the card that it closes.
         let opening = tokio::spawn(async move {
-            let answer: Value = shared.link.request("session/new", params).await?;
-            let id = answer["sessionId"].as_str().ok_or(Error::NotOpened)?;
-            *lock(&shared.session) = Some(id.to_owned());
+            let method = match &former {
+                Some(id) => {
+                    params["sessionId"] = id.as_str().into();
+                    "session/load"
+                }
+                None => "session/new",
+            };
+            let answer: Value = shared.link.request(method, params).await?;
+            let id = former.or_else(|| answer["sessionId"].as_str().map(str::to_owned));
+            *lock(&shared.session) = Some(id.ok_or(Error::NotOpened)?);
             let problems = &answer["_meta"]["local-assistant/problems"];
             Ok(Vec::deserialize(problems).unwrap_or_default())
         });
@@ -553,6 +593,10 @@ fn event_of(mut update: Value) -> Option<Event> {
         "agent_message_chunk" => {
             let text = update["content"]["text"].as_str()?.to_owned();
             Some(Event::Text { text })
+        }
+        "user_message_chunk" => {
+            let text = update["content"]["text"].as_str()?.to_owned();
+            Some(Event::Person { text })
         }
         "tool_call" => Some(Event::Started {
             id: text("toolCallId"),

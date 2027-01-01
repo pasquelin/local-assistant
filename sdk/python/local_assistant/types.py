@@ -180,6 +180,23 @@ class Forgotten:
 
 
 @dataclass(frozen=True)
+class Person:
+    """A former request, while a kept conversation opens again."""
+
+    text: str
+
+
+@dataclass(frozen=True)
+class Conversation:
+    """A conversation that the person keeps on this computer."""
+
+    id: str
+    title: str
+    changed: str
+    """Date and time, ISO 8601."""
+
+
+@dataclass(frozen=True)
 class Online:
     """The conversation leaves the computer for this request. Always show it."""
 
@@ -187,7 +204,7 @@ class Online:
     model: str
 
 
-Event: TypeAlias = Union[Text, Started, Ended, Forgotten, Online]
+Event: TypeAlias = Union[Text, Started, Ended, Forgotten, Online, Person]
 Outcome: TypeAlias = Literal["done", "stopped", "too_long"]
 
 

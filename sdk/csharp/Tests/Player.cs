@@ -94,6 +94,7 @@ internal sealed class Player(JsonObject own) : IAssistantHost
         var (type, content) = update switch
         {
             AssistantEvent.Text text => ("text", new JsonObject { ["text"] = text.Value }),
+            AssistantEvent.Person person => ("person", new JsonObject { ["text"] = person.Value }),
             AssistantEvent.Started started => ("started", Json(started)!.AsObject()),
             AssistantEvent.Ended ended => ("ended", Json(ended)!.AsObject()),
             AssistantEvent.Forgotten forgotten => ("forgotten", Json(forgotten)!.AsObject()),
@@ -150,6 +151,15 @@ internal sealed class Player(JsonObject own) : IAssistantHost
             {
                 case "open":
                     given = Json(await assistant.OpenAsync());
+                    break;
+                case "resume":
+                    given = Json(await assistant.ResumeAsync(value));
+                    break;
+                case "conversations":
+                    given = Json(await assistant.GetConversationsAsync());
+                    break;
+                case "deleteConversation":
+                    await assistant.DeleteConversationAsync(value);
                     break;
                 case "ask":
                     given = Json(await assistant.AskAsync(value));

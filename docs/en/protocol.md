@@ -197,11 +197,26 @@ Read the key in a window of the system or in the main program, never in a web pa
 
 The names follow the language: `accept_online` in Rust and Python, `AcceptOnlineAsync` in C#, `acceptOnline` in Java and Kotlin.
 
+## Kept conversations
+
+With the setting `conversation.keep`, the engine keeps each conversation on this computer. Each SDK lists, continues and deletes those of the application:
+
+| TypeScript | Rust, Python | C# | Java, Kotlin |
+|---|---|---|---|
+| `conversations()` | `conversations()` | `GetConversationsAsync()` | `conversations()` |
+| `resume(id)` | `resume(id)` | `ResumeAsync(id)` | `resume(id)` |
+| `deleteConversation(id)` | `delete_conversation(id)` | `DeleteConversationAsync(id)` | `deleteConversation(id)` |
+
+`resume` replaces `open`. First, the events `person` and `text` give all that was said: fill your page with them. Then `ask` continues. Without the setting, the list is empty. Read [what a file contains](security.md#kept-conversations).
+
 ## Without an SDK
 
 | Message | Direction | Content |
 |---|---|---|
 | `session/new` | To the engine | Application in `_meta["local-assistant/application"]`; MCP servers in `mcpServers` |
+| `session/load` | To the engine | As `session/new`, with the `sessionId` of a kept conversation. The former exchange arrives before the answer |
+| `session/list` | To the engine | Kept conversations of the application named in `_meta["local-assistant/name"]` |
+| `session/delete` | To the engine | Standard. Closes the conversation if it is open |
 | `session/prompt`, `session/cancel` | To the engine | Standard |
 | `session/set_config_option` | To the engine | Option `model`: identifier of a conversation model |
 | `_local-assistant/run` | To the application | `sessionId`, `action`, `values`. Answer: `text`, `isError` |

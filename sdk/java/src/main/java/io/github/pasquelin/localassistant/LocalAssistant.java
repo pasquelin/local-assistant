@@ -100,15 +100,50 @@ public final class LocalAssistant implements AutoCloseable {
      * @throws MissingModelsException if a model is absent
      */
     public List<String> open() {
+        return open(null);
+    }
+
+    /**
+     * Continues a kept conversation, as {@link #open()}. All that was said arrives first in
+     * {@link Host#onEvent}, with {@link Event.Person} and {@link Event.Text}.
+     */
+    public List<String> resume(String conversation) {
+        return open(conversation);
+    }
+
+    /** The kept conversations of this application, the most recent first. */
+    public List<Conversation> conversations() {
+        var answer = request("session/list", object("_meta", object("local-assistant/name", applicationName())));
+        var all = new ArrayList<Conversation>();
+        for (var own : at(answer, "sessions").getAsJsonArray()) {
+            all.add(new Conversation(text(own, "sessionId"), text(own, "title"), text(own, "updatedAt")));
+        }
+        return List.copyOf(all);
+    }
+
+    /** Deletes the file. The conversation closes if it is open. */
+    public void deleteConversation(String id) {
+        request("session/delete", object("sessionId", id));
+    }
+
+    private JsonElement applicationName() {
+        return at(GSON.toJsonTree(options.application()), "name");
+    }
+
+    private List<String> open(String former) {
         // The program stops the former request: its card must not stay.
         closeCard();
         var servers = new JsonArray();
         options.mcpServers().forEach(server -> servers.add(serverOf(server)));
-        var answer = request("session/new", object(
+        var params = object(
                 "cwd", System.getProperty("user.dir"),
                 "mcpServers", servers,
-                "_meta", object("local-assistant/application", options.application())));
-        session = text(answer, "sessionId");
+                "_meta", object("local-assistant/application", options.application()));
+        if (former != null) {
+            params.addProperty("sessionId", former);
+        }
+        var answer = request(former == null ? "session/new" : "session/load", params);
+        session = former == null ? text(answer, "sessionId") : former;
         var problems = at(at(answer, "_meta"), "local-assistant/problems");
         return problems == null ? List.of() : GSON.fromJson(problems, new TypeToken<List<String>>() {});
     }
@@ -257,7 +292,7 @@ public final class LocalAssistant implements AutoCloseable {
     }
 
     private void online(String command, JsonObject params) {
-        params.add("application", at(GSON.toJsonTree(options.application()), "name"));
+        params.add("application", applicationName());
         request("_local-assistant/online/" + command, params);
     }
 
@@ -401,6 +436,10 @@ public final class LocalAssistant implements AutoCloseable {
             case "agent_message_chunk" -> {
                 var text = text(at(update, "content"), "text");
                 yield text == null ? null : new Event.Text(text);
+            }
+            case "user_message_chunk" -> {
+                var text = text(at(update, "content"), "text");
+                yield text == null ? null : new Event.Person(text);
             }
             case "tool_call" -> {
                 var input = at(update, "rawInput");

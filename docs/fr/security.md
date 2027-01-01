@@ -36,6 +36,14 @@ L'assistant n'a aucun droit propre. Il agit avec la session de la personne. L'ap
 - L'assistant ne passe jamais seul du local au mode en ligne, même après un échec.
 - La clé reste dans le stockage protégé du système. Elle ne va jamais dans une page ni dans le journal.
 
+## Conversations gardées
+
+- Rien n'est gardé par défaut. Le réglage `conversation.keep` le permet.
+- Un fichier contient tout l'échange, avec les données lues dans l'application. Il n'est pas chiffré : la session de l'ordinateur le protège. Seul l'utilisateur de cette session peut le lire.
+- Une application reçoit seulement ses propres conversations. Elle donne elle-même son nom : cela sépare les listes, cela n'arrête pas un autre programme de la même personne.
+- `local-assistant conversations delete ID` efface un fichier tout de suite.
+- Une conversation commencée avec un modèle local peut continuer avec un modèle en ligne, après l'accord. L'ancien échange quitte alors aussi l'ordinateur.
+
 ## Service local
 
 Ces règles valent quand une page web parle à un service sur l'ordinateur :

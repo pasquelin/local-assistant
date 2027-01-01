@@ -120,6 +120,12 @@ impl Player {
     async fn call(&self, assistant: &LocalAssistant<Self>, call: &Call) {
         let given = match call.call.as_str() {
             "open" => assistant.open().await.map(|own| json!(own)),
+            "resume" => assistant.resume(&call.with).await.map(|own| json!(own)),
+            "conversations" => assistant.conversations().await.map(|own| json!(own)),
+            "deleteConversation" => assistant
+                .delete_conversation(&call.with)
+                .await
+                .map(|()| Value::Null),
             "ask" => assistant.ask(&call.with).await.map(|own| json!(own)),
             "useModel" => assistant.use_model(&call.with).await.map(|()| Value::Null),
             "models" => assistant.models().await.map(|own| json!(own)),

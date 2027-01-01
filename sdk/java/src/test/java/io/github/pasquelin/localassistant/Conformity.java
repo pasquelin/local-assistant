@@ -210,12 +210,15 @@ class Conformity implements Host {
                     case STOPPED -> "stopped";
                     case TOO_LONG -> "tooLong";
                 };
+                case "resume" -> assistant.resume(value);
+                case "conversations" -> assistant.conversations();
                 case "models" -> written(assistant.models());
                 case "downloadModel" -> written(assistant.downloadModel(value));
                 case "removeModel" -> written(assistant.removeModel(value));
                 default -> {
                     switch (name) {
                         case "stop" -> assistant.stop();
+                        case "deleteConversation" -> assistant.deleteConversation(value);
                         case "close" -> assistant.close();
                         case "useModel" -> assistant.useModel(value);
                         case "stopDownload" -> assistant.stopDownload(value);
