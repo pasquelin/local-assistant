@@ -132,7 +132,7 @@ impl Drop for Other {
 
 fn reply(program: &mut Program, asked: &Value, result: Value) {
     let answer = json!({ "jsonrpc": "2.0", "id": asked["id"], "result": result });
-    writeln!(program.input, "{answer}").unwrap();
+    writeln!(program.input(), "{answer}").unwrap();
 }
 
 fn until(program: &mut Program, method: &str) -> Value {

@@ -3,19 +3,16 @@ use std::{
     fs::{self, File, OpenOptions},
     io::{self, Read, Write},
     path::{Path, PathBuf},
-    sync::mpsc::{self, Receiver, RecvTimeoutError},
-    thread,
-    time::{Duration, Instant, UNIX_EPOCH},
+    time::{Duration, UNIX_EPOCH},
 };
 
 use local_assistant_core::Stop;
+use reqwest::{Client, StatusCode};
 use sha2::{Digest, Sha256};
 
-use crate::catalog::ModelCard;
+use crate::{catalog::ModelCard, stopped};
 
 const PIECE: usize = 1 << 20;
-/// A stop is seen at this rhythm, even when the network gives nothing.
-const WATCH: Duration = Duration::from_millis(200);
 const SILENCE: Duration = Duration::from_secs(60);
 const CONNECT_TIME: Duration = Duration::from_secs(20);
 
@@ -24,7 +21,7 @@ pub enum StoreError {
     #[error("file error: {0}")]
     File(#[from] io::Error),
     #[error("download error: {0}")]
-    Network(#[from] ureq::Error),
+    Network(#[from] reqwest::Error),
     #[error("the file {0} does not have the expected fingerprint: it was deleted")]
     Fingerprint(String),
     #[error("the model {0} is not on this computer")]
@@ -122,54 +119,18 @@ impl Store {
             present = 0;
         }
         if present < model.bytes {
-            let config = ureq::Agent::config_builder()
-                .https_only(model.url.starts_with("https://"))
-                .timeout_connect(Some(CONNECT_TIME))
-                .timeout_recv_response(Some(CONNECT_TIME))
-                .build();
-            let mut request = ureq::Agent::from(config).get(&model.url);
-            if present > 0 {
-                request = request.header("Range", format!("bytes={present}-"));
-            }
-            let response = request.call()?;
-            // Some servers ignore the range and send the whole file again.
-            let is_rest = response.status() == 206;
-            if !is_rest {
-                present = 0;
-            }
-            let mut file = OpenOptions::new()
-                .create(true)
-                .write(true)
-                .append(is_rest)
-                .truncate(!is_rest)
-                .open(&part)?;
-            // One byte more than expected is enough to refuse the file.
-            let body = response
-                .into_body()
-                .into_reader()
-                .take(model.bytes - present + 1);
-            let pieces = pieces_of(body);
-            let mut silence = Instant::now();
-            loop {
-                if stop.is_stopped() {
-                    return Err(StoreError::Stopped);
+            // The caller waits: a download has its own thread already.
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?;
+            present = runtime.block_on(async {
+                tokio::select! {
+                    biased;
+                    // The link closes with the other branch.
+                    () = stopped(stop) => Err(StoreError::Stopped),
+                    done = receive(model, &part, present, progress) => done,
                 }
-                match pieces.recv_timeout(WATCH) {
-                    Ok(piece) => {
-                        let piece = piece?;
-                        file.write_all(&piece)?;
-                        present += piece.len() as u64;
-                        progress(present);
-                        silence = Instant::now();
-                    }
-                    Err(RecvTimeoutError::Timeout) if silence.elapsed() < SILENCE => {}
-                    Err(RecvTimeoutError::Timeout) => {
-                        return Err(io::Error::from(io::ErrorKind::TimedOut).into());
-                    }
-                    Err(RecvTimeoutError::Disconnected) => break,
-                }
-            }
-            file.sync_all()?;
+            })?;
         }
         if present < model.bytes {
             // The link was cut: the next download takes the rest.
@@ -196,24 +157,52 @@ impl Store {
     }
 }
 
-/// Reads in a thread: a silent network cannot be interrupted, but it can be left.
-fn pieces_of(mut body: impl Read + Send + 'static) -> Receiver<io::Result<Vec<u8>>> {
-    let (sender, pieces) = mpsc::sync_channel(4);
-    thread::spawn(move || {
-        loop {
-            let mut piece = vec![0; PIECE];
-            let read = body.read(&mut piece).map(|count| {
-                piece.truncate(count);
-                piece
-            });
-            let is_end = !matches!(&read, Ok(piece) if !piece.is_empty());
-            // An empty piece is the end: closing the channel says it.
-            if is_end && read.is_ok() || sender.send(read).is_err() || is_end {
-                return;
-            }
-        }
-    });
-    pieces
+/// Adds to the file what the network gives, and returns the bytes present.
+async fn receive(
+    model: &ModelCard,
+    part: &Path,
+    mut present: u64,
+    progress: &mut dyn FnMut(u64),
+) -> Result<u64, StoreError> {
+    let client = Client::builder()
+        .https_only(model.url.starts_with("https://"))
+        .connect_timeout(CONNECT_TIME)
+        .build()?;
+    let mut request = client.get(&model.url);
+    if present > 0 {
+        request = request.header("Range", format!("bytes={present}-"));
+    }
+    let mut response = in_time(request.send()).await?.error_for_status()?;
+    // Some servers ignore the range and send the whole file again.
+    let is_rest = response.status() == StatusCode::PARTIAL_CONTENT;
+    if !is_rest {
+        present = 0;
+    }
+    let mut file = OpenOptions::new()
+        .create(true)
+        .write(true)
+        .append(is_rest)
+        .truncate(!is_rest)
+        .open(part)?;
+    // One byte more than expected is enough to refuse the file.
+    while present <= model.bytes
+        && let Some(piece) = in_time(response.chunk()).await?
+    {
+        file.write_all(&piece)?;
+        present += piece.len() as u64;
+        progress(present);
+    }
+    file.sync_all()?;
+    Ok(present)
+}
+
+async fn in_time<T>(
+    work: impl Future<Output = Result<T, reqwest::Error>>,
+) -> Result<T, StoreError> {
+    match tokio::time::timeout(SILENCE, work).await {
+        Ok(done) => Ok(done?),
+        Err(_) => Err(io::Error::from(io::ErrorKind::TimedOut).into()),
+    }
 }
 
 /// Size and date of a file: they change with its content.
@@ -231,6 +220,8 @@ mod tests {
     use std::{
         io::{BufRead, BufReader},
         net::TcpListener,
+        sync::mpsc,
+        thread,
     };
 
     use super::*;
@@ -312,6 +303,8 @@ mod tests {
         let url = format!("http://{}/small", listener.local_addr().unwrap());
         let link = thread::spawn(move || {
             let (mut link, _) = listener.accept().unwrap();
+            let request = BufReader::new(link.try_clone().unwrap()).lines();
+            assert!(request.map_while(Result::ok).any(|line| line.is_empty()));
             link.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 18\r\n\r\nabc")
                 .unwrap();
             link

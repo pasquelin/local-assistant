@@ -110,7 +110,7 @@ pub struct Toolbox {
     read: Consent,
     write: Consent,
     actions: Search,
-    documents: Option<(Search, Vec<Entry>)>,
+    documents: Option<Search>,
     pub memory: Memory,
     /// Names searched without result: proposing them again makes the person go round in circles.
     missing: HashSet<String>,
@@ -141,7 +141,7 @@ impl Toolbox {
         language: Language,
         settings: &Settings,
         actions: Search,
-        documents: Option<(Search, Vec<Entry>)>,
+        documents: Option<Search>,
     ) -> Self {
         Self {
             application,
@@ -452,7 +452,7 @@ impl Toolbox {
 
     fn passages(&mut self, question: &str) -> Result<String, Problem> {
         let nothing = self.texts().nothing_found;
-        let Some((search, entries)) = &mut self.documents else {
+        let Some(search) = &mut self.documents else {
             return Ok(nothing.into());
         };
         let found = search
@@ -461,7 +461,7 @@ impl Toolbox {
         let passages: Vec<_> = found
             .indexes
             .iter()
-            .filter_map(|index| entries.get(*index))
+            .filter_map(|index| search.entry(*index))
             .map(|entry| format!("[{}]\n{}", entry.title, entry.text))
             .collect();
         Ok(if passages.is_empty() {

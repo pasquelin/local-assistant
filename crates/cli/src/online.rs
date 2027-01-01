@@ -1,13 +1,14 @@
 //! The online model: permission of the application, agreement of the person, and key.
-use std::{collections::BTreeMap, fs};
+use std::collections::BTreeMap;
 
 use anyhow::{Context, bail};
 use keyring::Entry;
 use local_assistant_core::{Language, ModelError, Talk, settings::ONLINE};
 use local_assistant_models::{OnlineTalk, online::address};
 use serde::Serialize;
+use tokio::runtime::Handle;
 
-use crate::config::{Config, read_json};
+use crate::config::{Config, read_json, write_own};
 
 /// What the person must know before they agree.
 #[derive(Clone, Debug, Serialize)]
@@ -34,12 +35,9 @@ fn agreements(config: &Config) -> anyhow::Result<Agreements> {
 }
 
 fn write(config: &Config, agreements: &Agreements) -> anyhow::Result<()> {
-    if let Some(folder) = config.agreements_file.parent() {
-        fs::create_dir_all(folder)?;
-    }
-    fs::write(
+    write_own(
         &config.agreements_file,
-        serde_json::to_string_pretty(agreements)?,
+        &serde_json::to_vec_pretty(agreements)?,
     )?;
     Ok(())
 }
@@ -179,7 +177,12 @@ pub fn open(config: &Config, application: &str) -> anyhow::Result<Box<dyn Talk +
     let permit =
         move || check(&own, &name).map_err(|error| ModelError::Other(format!("{error:#}")));
     let online = &config.layered.settings.online;
-    Ok(Box::new(OnlineTalk::new(online, key, Box::new(permit))?))
+    Ok(Box::new(OnlineTalk::new(
+        online,
+        key,
+        Box::new(permit),
+        Handle::current(),
+    )?))
 }
 
 fn check(config: &Config, application: &str) -> anyhow::Result<()> {

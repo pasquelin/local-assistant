@@ -15,7 +15,7 @@ use local_assistant_core::{
     outer::{READ, SEARCH, cards},
     values::Values,
 };
-use local_assistant_models::digest;
+use local_assistant_models::{WATCH, digest};
 use rmcp::{
     ErrorData, RoleClient, RoleServer, ServerHandler, ServiceExt,
     model::{
@@ -37,9 +37,8 @@ use tokio::{
 };
 
 use crate::{
-    acp::{Connection, Remote, Turns, WATCH, lock},
-    config::{Config, read_json},
-    kept,
+    config::{Config, read_json, write_own},
+    remote::{Connection, Remote, Turns, lock},
 };
 
 /// The program that connects gives its token at once.
@@ -136,7 +135,7 @@ impl Served {
                 token: own.token.clone(),
                 ..*own
             };
-            kept::write(file, &serde_json::to_vec(&new)?)?;
+            write_own(file, &serde_json::to_vec(&new)?)?;
             *own = new;
         }
         Ok(())

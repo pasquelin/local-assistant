@@ -141,7 +141,7 @@ for (const name of (await readdir(folder)).filter(file => file.endsWith('.json')
       for (const step of own.calls) await call(step)
       await assistant.close()
     }
-    same([own.run, own.approve, own.ask].flatMap(list => list ?? []), [])
+    same([...(own.run ?? []), ...(own.approve ?? []), ...(own.ask ?? [])], [])
     if (expected.events) same(events, expected.events)
     same(progress, expected.progress ?? [])
     same(errors.length, fails)

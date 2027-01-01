@@ -1,11 +1,15 @@
 use std::{
     io::{Read, Write},
     net::{TcpListener, TcpStream},
-    sync::mpsc::{Receiver, sync_channel},
+    sync::{
+        LazyLock,
+        mpsc::{Receiver, sync_channel},
+    },
     time::Instant,
 };
 
 use local_assistant_core::roles::ToolCard;
+use tokio::runtime::Runtime;
 
 use super::*;
 
@@ -53,6 +57,8 @@ fn stream(messages: &[Value]) -> String {
         .collect()
 }
 
+static RUNTIME: LazyLock<Runtime> = LazyLock::new(|| Runtime::new().unwrap());
+
 fn talk(service: Service, address: &str) -> OnlineTalk {
     let online = Online {
         service,
@@ -60,7 +66,13 @@ fn talk(service: Service, address: &str) -> OnlineTalk {
         model: "a-model".into(),
         ..Online::default()
     };
-    OnlineTalk::new(&online, Some("secret".into()), Box::new(|| Ok(()))).unwrap()
+    OnlineTalk::new(
+        &online,
+        Some("secret".into()),
+        Box::new(|| Ok(())),
+        RUNTIME.handle().clone(),
+    )
+    .unwrap()
 }
 
 fn transcript(messages: Vec<Message>) -> Transcript {
@@ -266,6 +278,30 @@ fn the_openai_format_gives_text_and_calls() {
             { "role": "tool", "tool_call_id": "call_1_0", "content": "ok" },
         ])
     );
+}
+
+#[test]
+fn two_messages_use_the_same_link() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    let service = std::thread::spawn(move || {
+        let (mut link, _) = listener.accept().unwrap();
+        for _ in 0..2 {
+            read(&mut link);
+            let body = claude_text();
+            let head = "HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\n";
+            write!(link, "{head}{:x}\r\n{body}\r\n", body.len()).unwrap();
+            // The end comes later, as on a real network.
+            std::thread::sleep(Duration::from_millis(20));
+            link.write_all(b"0\r\n\r\n").unwrap();
+        }
+    });
+    let own = transcript(vec![Message::Person("Hello".into())]);
+    let mut talk = talk(Service::Claude, &address);
+    for _ in 0..2 {
+        ask(&mut talk, &own).0.unwrap();
+    }
+    service.join().unwrap();
 }
 
 #[test]

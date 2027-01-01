@@ -12,7 +12,7 @@ pub const RUN: &str = "_local-assistant/run";
 
 pub struct Program {
     pub child: Child,
-    pub input: ChildStdin,
+    input: Option<ChildStdin>,
     output: BufReader<ChildStdout>,
     count: u64,
 }
@@ -37,7 +37,7 @@ impl Program {
         let output = BufReader::new(child.stdout.take().unwrap());
         let mut own = Self {
             child,
-            input,
+            input: Some(input),
             output,
             count: 0,
         };
@@ -46,6 +46,16 @@ impl Program {
             json!({ "protocolVersion": 1, "clientCapabilities": {} }),
         );
         own
+    }
+
+    pub const fn input(&mut self) -> &mut ChildStdin {
+        self.input.as_mut().unwrap()
+    }
+
+    /// The application closes, and waits for the end of the program.
+    pub fn close(&mut self) {
+        self.input = None;
+        self.child.wait().unwrap();
     }
 
     /// The answer, and the messages received before it.
@@ -68,7 +78,7 @@ impl Program {
         self.count += 1;
         let request =
             json!({ "jsonrpc": "2.0", "id": self.count, "method": method, "params": params });
-        writeln!(self.input, "{request}").unwrap();
+        writeln!(self.input(), "{request}").unwrap();
         self.count
     }
 
@@ -82,7 +92,7 @@ impl Program {
     pub fn fail(&mut self, run: &Value) {
         let result = json!({ "text": "answer-okapi", "isError": true });
         let answer = json!({ "jsonrpc": "2.0", "id": run["id"], "result": result });
-        writeln!(self.input, "{answer}").unwrap();
+        writeln!(self.input(), "{answer}").unwrap();
     }
 
     pub fn open(&mut self) -> Value {

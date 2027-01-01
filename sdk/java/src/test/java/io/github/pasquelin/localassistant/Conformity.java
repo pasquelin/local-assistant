@@ -18,6 +18,7 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Stream;
 
 /** Plays each case of {@code sdk/conformity}: {@code cargo build -p local-assistant-replay} first. */
 class Conformity implements Host {
@@ -106,6 +107,7 @@ class Conformity implements Host {
             }
         });
         asking.start();
+        var isBlocked = isWriting();
         var closing = new Thread(assistant::close);
         closing.setDaemon(true);
         var isShown = shown.await(8, TimeUnit.SECONDS);
@@ -139,7 +141,8 @@ class Conformity implements Host {
             }
         });
         opening.start();
-        Thread.sleep(300);
+        var limit = System.nanoTime() + 20_000_000_000L;
+        while (!isWriting() && System.nanoTime() < limit) Thread.sleep(20);
         var closing = new Thread(assistant::close);
         closing.setDaemon(true);
         closing.start();
@@ -147,7 +150,7 @@ class Conformity implements Host {
         opening.join(1_000);
         Files.delete(file);
         Files.deleteIfExists(report);
-        var isRight = !closing.isAlive() && !opening.isAlive();
+        var isRight = isBlocked && !closing.isAlive() && !opening.isAlive();
         System.out.println((isRight ? "ok     " : "FAILED ") + "closes-a-program-that-no-longer-reads");
         return isRight;
     }
@@ -322,5 +325,12 @@ class Conformity implements Host {
         if (!isRight) {
             problems.add(problem);
         }
+    }
+
+    private static boolean isWriting() {
+        return Thread.getAllStackTraces().entrySet().stream()
+                .filter(thread -> thread.getKey().getName().endsWith("writing"))
+                .flatMap(thread -> Stream.of(thread.getValue()))
+                .anyMatch(step -> step.getClassName().equals("java.io.FileOutputStream"));
     }
 }

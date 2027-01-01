@@ -1,6 +1,7 @@
 //! Files of the person: settings, MCP servers, folders.
 use std::{
-    fs, io,
+    fs,
+    io::{self, Write},
     path::{Path, PathBuf},
 };
 
@@ -44,6 +45,36 @@ pub fn read_json(file: &Path) -> anyhow::Result<Option<Value>> {
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error).with_context(|| format!("{} cannot be read", file.display())),
     }
+}
+
+/// Writes beside, then takes the place: a stop in the middle keeps the former file.
+pub fn write_own(file: &Path, content: &[u8]) -> io::Result<()> {
+    // A link stays a link: the person can keep these files in another folder.
+    let file = &fs::canonicalize(file).unwrap_or_else(|_| file.to_path_buf());
+    let beside = file.with_extension("new");
+    let mut folder = fs::DirBuilder::new();
+    folder.recursive(true);
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    // Only the person reads them. On Windows, their folder is already closed to the others.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+        folder.mode(0o700);
+        options.mode(0o600);
+    }
+    if let Some(parent) = file.parent() {
+        folder.create(parent)?;
+    }
+    let mut new = options.open(&beside)?;
+    let done = new
+        .write_all(content)
+        .and_then(|()| fs::rename(&beside, file));
+    if done.is_err() {
+        // A part of the content must not stay under a name that nobody lists.
+        let _ = fs::remove_file(beside);
+    }
+    done
 }
 
 /// `search.shown=4`: the value is JSON, or a text.

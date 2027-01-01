@@ -55,7 +55,11 @@ fn unmarked(text: &str) -> String {
 }
 
 /// Breaks the marks that the tokenizer of a model reads even in plain text.
+/// Each mark starts with `<` or `[`: the usual text has none, and a model can have thousands.
 pub fn broken(text: &str, marks: &[String]) -> String {
+    if !text.contains(['<', '[']) {
+        return text.to_string();
+    }
     marks.iter().fold(text.to_string(), |text, mark| {
         let mut letters = mark.chars();
         let first = letters.next().map(String::from).unwrap_or_default();

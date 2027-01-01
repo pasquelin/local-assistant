@@ -30,7 +30,7 @@ rustyline = "19"
 serde.workspace = true
 serde_json.workspace = true
 sys-locale = "0.3"
-sysinfo = { version = "0.40", default-features = false, features = ["system"] }
+sysinfo.workspace = true
 tokio = { version = "1", features = [
   "io-std",
   "io-util",
