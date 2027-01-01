@@ -222,6 +222,8 @@ impl Assistant {
                 // Kept, this request would make the model refuse the next ones too.
                 self.transcript.messages.truncate(self.request);
                 self.transcript.epoch += 1;
+                // Their descriptions left with it.
+                self.tools.forget_cards();
                 Err(ModelError::Refused.into())
             }
             Err(AssistantError::Model(ModelError::Other(problem))) => {

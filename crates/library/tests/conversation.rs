@@ -619,11 +619,21 @@ fn a_step_tells_what_is_searched() {
 
 #[test]
 fn a_refused_request_does_not_stay_in_the_conversation() {
-    let mut trial = Trial::new(vec![Say("Hello."), Refuse, Say("Yes.")]);
+    let request = "Extend the loan of Dune by 10 days";
+    let mut trial = Trial::new(vec![Say("Hello."), Refuse, Say("Yes."), Say("Yes.")]);
     trial.ask("Hello").unwrap();
-    assert!(trial.ask("A bad request").is_err());
-    trial.ask("Are you there?").unwrap();
+    assert!(trial.ask(request).is_err());
+    trial.ask(request).unwrap();
+    trial.ask(request).unwrap();
     let seen = trial.seen.lock().unwrap();
-    let (epoch, messages) = seen.last().unwrap();
-    assert_eq!((*epoch, messages.len()), (1, 3));
+    let last = |count: usize| {
+        let (epoch, messages) = &seen[count];
+        let Some(Message::Person(text)) = messages.last() else {
+            panic!("no request")
+        };
+        (*epoch, messages.len(), text.contains("already described"))
+    };
+    // The actions are described again, because the first description left with the refusal.
+    assert_eq!(last(2), (1, 3, false));
+    assert_eq!(last(3), (1, 5, true));
 }
