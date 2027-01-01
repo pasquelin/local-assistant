@@ -47,8 +47,22 @@ Check("a-missing-operation-is-refused", Throws(() => Application.Parse("""{"name
 Check("the-whole-library-is-read", Application.Parse(File.ReadAllText(Path.Combine(root, "examples", "library", "application.json"))).Actions.Count == 18);
 Check("a-missing-program-is-told", await AbsentAsync());
 
+Check("a-blocked-window-can-close", await ClosedByWindowAsync());
+
 reports.Delete(recursive: true);
 return failures == 0 ? 0 : 1;
+
+async Task<bool> ClosedByWindowAsync()
+{
+    var file = files.First(own => own.EndsWith("program-hangs.json", StringComparison.Ordinal));
+    var settings = new JsonObject { ["replay"] = file, ["report"] = Path.Combine(reports.FullName, "window") };
+    var assistant = await AssistantClient.StartAsync(new(program, new Application("L")) { Settings = settings }, new Player([]));
+    return await Task.Run(() =>
+    {
+        SynchronizationContext.SetSynchronizationContext(new BlockedWindow());
+        return assistant.CloseAsync().Wait(TimeSpan.FromSeconds(8));
+    });
+}
 
 static bool Throws(Action action)
 {
@@ -73,5 +87,13 @@ static async Task<bool> AbsentAsync()
     catch (AssistantException error)
     {
         return error.Message.Contains("does not start", StringComparison.Ordinal);
+    }
+}
+
+/// <summary>The thread of a window that waits: what it receives never runs.</summary>
+internal sealed class BlockedWindow : SynchronizationContext
+{
+    public override void Post(SendOrPostCallback d, object? state)
+    {
     }
 }

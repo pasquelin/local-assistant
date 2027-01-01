@@ -58,6 +58,7 @@ final class Conformity implements Host {
             failures += player.problems.size();
             Files.deleteIfExists(report);
         }
+        failures += closesAProgramThatNoLongerReads(program, reports) ? 0 : 1;
         Files.delete(reports);
         try {
             LocalAssistant.start(new Options(Path.of("/absent/local-assistant"), new JsonObject()), new Conformity(new JsonObject()));
@@ -68,6 +69,41 @@ final class Conformity implements Host {
         if (failures > 0) {
             throw new AssertionError(failures + " failures");
         }
+    }
+
+    private static boolean closesAProgramThatNoLongerReads(Path program, Path reports) throws Exception {
+        var file = reports.resolve("case");
+        var report = reports.resolve("report");
+        Files.writeString(file, """
+                {"exchange":[
+                  {"get":[{"id":"$a","method":"initialize"}]},
+                  {"send":{"id":"$a","result":{}}},
+                  "hang"
+                ]}""");
+        var settings = Link.object("replay", file.toString(), "report", report.toString());
+        // Longer than what the system keeps between two programs.
+        var application = Link.object("name", "L", "documents", "a".repeat(2_000_000));
+        var assistant = LocalAssistant.start(
+                new Options(program, application, settings, List.of()), new Conformity(new JsonObject()));
+        var opening = new Thread(() -> {
+            try {
+                assistant.open();
+            } catch (AssistantException error) {
+                // Expected: the assistant closes.
+            }
+        });
+        opening.start();
+        Thread.sleep(300);
+        var closing = new Thread(assistant::close);
+        closing.setDaemon(true);
+        closing.start();
+        closing.join(8_000);
+        opening.join(1_000);
+        Files.delete(file);
+        Files.deleteIfExists(report);
+        var isRight = !closing.isAlive() && !opening.isAlive();
+        System.out.println((isRight ? "ok     " : "FAILED ") + "closes-a-program-that-no-longer-reads");
+        return isRight;
     }
 
     private void play(Path program, Path file, Path report) {

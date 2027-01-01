@@ -125,10 +125,10 @@ public sealed class AssistantClient : IAsyncDisposable
     /// <param name="stop">Stops the request, as <see cref="Stop"/>.</param>
     public async Task<Outcome> AskAsync(string request, CancellationToken stop = default)
     {
-        string session;
+        Task<JsonNode?> asking;
         lock (_lock)
         {
-            session = Opened();
+            var session = Opened();
             if (_isBusy)
             {
                 throw new AssistantException("a request is already in progress");
@@ -136,45 +136,33 @@ public sealed class AssistantClient : IAsyncDisposable
 
             _isBusy = true;
             _stopped = new CancellationTokenSource();
-        }
-
-        try
-        {
-            var asking = _link.RequestAsync("session/prompt", new JsonObject
+            // Sent with the lock: a stop from another thread cannot arrive first.
+            asking = _link.RequestAsync("session/prompt", new JsonObject
             {
                 ["sessionId"] = session,
                 ["prompt"] = new JsonArray(new JsonObject { ["type"] = "text", ["text"] = request }),
-            });
-            using var registration = stop.Register(Stop);
-            var answer = await asking.ConfigureAwait(false);
-            return answer?["stopReason"]?.GetValue<string>() switch
-            {
-                "cancelled" => Outcome.Stopped,
-                "end_turn" => Outcome.Done,
-                _ => Outcome.TooLong,
-            };
+            }, Free);
         }
-        finally
+
+        using var registration = stop.Register(Stop);
+        var answer = await asking.ConfigureAwait(false);
+        return answer?["stopReason"]?.GetValue<string>() switch
         {
-            lock (_lock)
-            {
-                _isBusy = false;
-            }
-        }
+            "cancelled" => Outcome.Stopped,
+            "end_turn" => Outcome.Done,
+            _ => Outcome.TooLong,
+        };
     }
 
     /// <summary>Stops the request in progress, and closes its card.</summary>
     public void Stop()
     {
-        string? session;
         lock (_lock)
         {
-            session = _session;
-        }
-
-        if (session is not null)
-        {
-            _link.Notify("session/cancel", new JsonObject { ["sessionId"] = session });
+            if (_session is { } session)
+            {
+                _link.Notify("session/cancel", new JsonObject { ["sessionId"] = session });
+            }
         }
 
         CloseCard();
@@ -207,7 +195,8 @@ public sealed class AssistantClient : IAsyncDisposable
     {
         lock (_lock)
         {
-            return _closing ??= EndAsync();
+            // On another thread: the thread of a window can wait for the end.
+            return _closing ??= Task.Run(EndAsync);
         }
     }
 
@@ -281,6 +270,14 @@ public sealed class AssistantClient : IAsyncDisposable
         }
     }
 
+    private void Free()
+    {
+        lock (_lock)
+        {
+            _isBusy = false;
+        }
+    }
+
     private void CloseCard()
     {
         CancellationTokenSource stopped;
@@ -321,8 +318,6 @@ public sealed class AssistantClient : IAsyncDisposable
 
     private async Task EndAsync()
     {
-        // Leaves the lock of the caller, and the thread of a card that closes the assistant.
-        await Task.Yield();
         _link.Cut();
         CloseCard();
         using (var late = new CancellationTokenSource(CloseTime))
@@ -333,7 +328,14 @@ public sealed class AssistantClient : IAsyncDisposable
             }
             catch (OperationCanceledException)
             {
-                _process.Kill(entireProcessTree: true);
+                try
+                {
+                    _process.Kill(entireProcessTree: true);
+                }
+                catch (Exception error) when (error is Win32Exception or InvalidOperationException or AggregateException)
+                {
+                    // It stopped in the meantime, or one of its own programs resists.
+                }
             }
         }
 
@@ -367,16 +369,19 @@ public sealed class AssistantClient : IAsyncDisposable
         {
             while (await _process.StandardOutput.ReadLineAsync().ConfigureAwait(false) is { } line)
             {
-                Receive(line);
+                // A message that cannot be read must not end the reading.
+                Guard(() => Receive(line));
             }
         }
         catch (Exception error) when (error is IOException or ObjectDisposedException or InvalidOperationException)
         {
             // Same end as a closed output.
         }
-
-        _link.Cut();
-        CloseCard();
+        finally
+        {
+            _link.Cut();
+            CloseCard();
+        }
     }
 
     private void Receive(string line)
@@ -384,7 +389,7 @@ public sealed class AssistantClient : IAsyncDisposable
         JsonObject? message;
         try
         {
-            message = JsonNode.Parse(line) as JsonObject;
+            message = JsonNode.Parse(line, documentOptions: new() { MaxDepth = Wire.MaxDepth }) as JsonObject;
         }
         catch (JsonException)
         {

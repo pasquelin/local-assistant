@@ -171,7 +171,8 @@ Les méthodes attendent le programme : ne les appelle pas depuis le fil d'une fe
 
 ## Pareil dans chaque SDK
 
-- Une carte peut appeler `open` ou `close`.
+- Les appels des SDK C# et Java n'arrivent pas sur le fil d'une fenêtre : reviens dessus avant de montrer une carte.
+- Une carte peut appeler `open` ou `close`. L'affichage d'un événement ne doit pas attendre l'assistant.
 - Un champ absent de la réponse d'une carte garde sa valeur. Un champ sans valeur est refusé.
 - Une erreur de l'affichage est donnée à l'application, et n'arrête pas la demande.
 

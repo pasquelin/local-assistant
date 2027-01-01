@@ -196,8 +196,7 @@ impl Host for Player {
 }
 
 fn program(name: &str) -> PathBuf {
-    let own = std::env::current_exe().unwrap();
-    let folder = own.parent().and_then(Path::parent).unwrap();
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/debug");
     folder.join(format!("{name}{}", std::env::consts::EXE_SUFFIX))
 }
 

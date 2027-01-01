@@ -4,13 +4,17 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParseException;
 import com.google.gson.reflect.TypeToken;
 import java.io.IOException;
 import java.io.Writer;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.atomic.AtomicLong;
 
 /** JSON-RPC on the input and output of the program, one message per line. */
@@ -19,11 +23,26 @@ final class Link {
 
     private final Map<Long, CompletableFuture<JsonElement>> waiting = new ConcurrentHashMap<>();
     private final AtomicLong count = new AtomicLong();
-    private final Writer input;
+    /** An empty line closes the input. */
+    private final BlockingQueue<Optional<String>> lines = new LinkedBlockingQueue<>();
     private volatile boolean isCut;
 
     Link(Writer input) {
-        this.input = input;
+        // In its own thread: a program that no longer reads must not block a stop or the end.
+        LocalAssistant.thread("writing", () -> write(input));
+    }
+
+    private void write(Writer input) {
+        try (input) {
+            for (Optional<String> line; (line = lines.take()).isPresent(); ) {
+                input.write(line.get());
+                input.flush();
+            }
+        } catch (IOException error) {
+            // The program stopped: the requests that wait fail when its output ends.
+        } catch (InterruptedException error) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     static JsonObject object(Object... pairs) {
@@ -48,11 +67,7 @@ final class Link {
     /** Closes the input of the program, and refuses the requests that wait. */
     void cut() {
         isCut = true;
-        try {
-            input.close();
-        } catch (IOException error) {
-            // The program already stopped.
-        }
+        lines.add(Optional.empty());
         for (var id : waiting.keySet()) {
             var answer = waiting.remove(id);
             if (answer != null) {
@@ -63,14 +78,7 @@ final class Link {
 
     void send(JsonObject message) {
         message.addProperty("jsonrpc", "2.0");
-        try {
-            synchronized (input) {
-                input.write(GSON.toJson(message) + "\n");
-                input.flush();
-            }
-        } catch (IOException error) {
-            // The program stopped: the requests that wait fail when its output ends.
-        }
+        lines.add(Optional.of(GSON.toJson(message) + "\n"));
     }
 
     CompletableFuture<JsonElement> request(String method, JsonObject params) {
@@ -108,7 +116,12 @@ final class Link {
     private static AssistantException errorOf(JsonElement error) {
         var missing = at(at(error, "data"), "missingModels");
         if (missing != null) {
-            return new MissingModelsException(models(missing));
+            try {
+                return new MissingModelsException(models(missing));
+            } catch (JsonParseException unknown) {
+                // A newer program: the request must still end.
+                return new AssistantException("missing models: " + missing, unknown);
+            }
         }
         var reason = text(error, "data");
         return new AssistantException(reason != null ? reason : text(error, "message"));

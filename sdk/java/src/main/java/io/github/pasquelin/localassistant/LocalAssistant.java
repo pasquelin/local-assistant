@@ -48,7 +48,7 @@ public final class LocalAssistant implements AutoCloseable {
     private final CompletableFuture<Void> closed = new CompletableFuture<>();
     private final AtomicBoolean isClosing = new AtomicBoolean();
     /** Set when the person stops the request. Each request has its own. */
-    private volatile StopSignal stop = new StopSignal();
+    private volatile StopSignal stop = new StopSignal(this::guard);
     private volatile String session;
     /** Written by the program before its start: tells why it refuses to start. */
     private StringBuilder reason = new StringBuilder();
@@ -70,7 +70,7 @@ public final class LocalAssistant implements AutoCloseable {
         command.add(options.program().toString());
         if (options.settings() != null) {
             command.add("--settings");
-            command.add(GSON.toJson(options.settings()));
+            command.add(argument(GSON.toJson(options.settings())));
         }
         command.add("acp");
         LocalAssistant assistant;
@@ -122,12 +122,16 @@ public final class LocalAssistant implements AutoCloseable {
         if (!isBusy.compareAndSet(false, true)) {
             throw new AssistantException("a request is already in progress");
         }
-        stop = new StopSignal();
         var prompt = new JsonArray();
         prompt.add(object("type", "text", "text", request));
-        var asking = link.request("session/prompt", object("sessionId", own, "prompt", prompt))
-                // Free only when the program has really finished, even if the caller no longer waits.
-                .whenComplete((answer, error) -> isBusy.set(false));
+        CompletableFuture<JsonElement> asking;
+        // A stop from another thread cannot arrive before the request.
+        synchronized (isBusy) {
+            stop = new StopSignal(this::guard);
+            asking = link.request("session/prompt", object("sessionId", own, "prompt", prompt))
+                    // Free only when the program has really finished, even if the caller no longer waits.
+                    .whenComplete((answer, error) -> isBusy.set(false));
+        }
         try {
             var ending = text(wait(asking), "stopReason");
             return "cancelled".equals(ending) ? Outcome.STOPPED
@@ -142,8 +146,10 @@ public final class LocalAssistant implements AutoCloseable {
 
     /** Stops the request in progress, and closes its card. Does not wait. */
     public void stop() {
-        if (session != null) {
-            link.send(object("method", "session/cancel", "params", object("sessionId", session)));
+        synchronized (isBusy) {
+            if (session != null) {
+                link.send(object("method", "session/cancel", "params", object("sessionId", session)));
+            }
         }
         closeCard();
     }
@@ -195,7 +201,17 @@ public final class LocalAssistant implements AutoCloseable {
         }
     }
 
-    private static void thread(String name, Runnable work) {
+    /**
+     * On Windows, Java gives an argument without protecting its quotes: the program would receive broken JSON.
+     * See {@code ProcessImpl} of the JDK.
+     */
+    private static String argument(String json) {
+        var isWindows = System.getProperty("os.name").startsWith("Windows");
+        var isStrict = "false".equalsIgnoreCase(System.getProperty("jdk.lang.Process.allowAmbiguousCommands"));
+        return isWindows && !isStrict ? json.replaceAll("(\\\\*)\"", "$1$1\\\\\"") : json;
+    }
+
+    static void thread(String name, Runnable work) {
         var thread = new Thread(work, "local-assistant-" + name);
         // The application can end without waiting for the assistant.
         thread.setDaemon(true);
@@ -247,8 +263,7 @@ public final class LocalAssistant implements AutoCloseable {
     }
 
     private void closeCard() {
-        var own = stop;
-        guard(() -> own.stopped.complete(null));
+        stop.stop();
     }
 
     /** An error of the interface is told to the application, never to the program. */
@@ -396,7 +411,7 @@ public final class LocalAssistant implements AutoCloseable {
     private void show(JsonElement id, JsonElement params, StopSignal own) {
         var answered = new AtomicBoolean();
         // A card that ignores the stop must not keep the program waiting.
-        own.onStop(() -> answer(id, null, answered));
+        own.first(() -> answer(id, null, answered));
         if (own.isStopped()) {
             return;
         }

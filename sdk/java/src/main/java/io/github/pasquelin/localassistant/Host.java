@@ -18,7 +18,7 @@ public interface Host {
     /** Asks the person, in one form. Gives the answers to each question, in the same order. Null if they close it. */
     List<List<String>> ask(List<Question> questions, StopSignal stop) throws Exception;
 
-    /** Must be fast: the next messages wait. */
+    /** Must be fast: the next messages wait. Never call a method of the assistant that waits from here. */
     default void onEvent(Event event) {}
 
     /** Must be fast: the next messages wait. */

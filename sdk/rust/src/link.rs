@@ -14,7 +14,19 @@ use tokio::{
 
 use crate::Error;
 
-type Waiting = HashMap<u64, oneshot::Sender<Result<Value, Error>>>;
+/// A request that waits for its answer.
+struct Waiting {
+    sender: oneshot::Sender<Result<Value, Error>>,
+    /// Runs before the answer is given, even if nobody waits for it any more.
+    ended: Box<dyn FnOnce() + Send>,
+}
+
+impl Waiting {
+    fn end(self, answer: Result<Value, Error>) {
+        (self.ended)();
+        let _ = self.sender.send(answer);
+    }
+}
 
 pub(crate) fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
     value.lock().unwrap_or_else(PoisonError::into_inner)
@@ -23,7 +35,7 @@ pub(crate) fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
 /// `None` as soon as the link is cut: a new request then fails at once.
 struct Open {
     out: mpsc::UnboundedSender<String>,
-    waiting: Waiting,
+    waiting: HashMap<u64, Waiting>,
     count: u64,
 }
 
@@ -41,14 +53,18 @@ impl Link {
         });
         Self(Mutex::new(Some(Open {
             out,
-            waiting: Waiting::new(),
+            waiting: HashMap::new(),
             count: 0,
         })))
     }
 
     /// Closes the input of the program, and refuses the requests that wait.
     pub(crate) fn cut(&self) {
-        lock(&self.0).take();
+        // The lock is free again when the requests end.
+        let open = lock(&self.0).take();
+        for (_, request) in open.into_iter().flat_map(|open| open.waiting) {
+            request.end(Err(Error::Closed));
+        }
     }
 
     fn send(&self, message: &Value) {
@@ -77,14 +93,30 @@ impl Link {
         method: &str,
         params: Value,
     ) -> impl Future<Output = Result<T, Error>> + Send + use<T> {
+        self.request_then(method, params, Box::new(|| ()))
+    }
+
+    /// The same, with a function to run before the answer is given.
+    pub(crate) fn request_then<T: DeserializeOwned>(
+        &self,
+        method: &str,
+        params: Value,
+        ended: Box<dyn FnOnce() + Send>,
+    ) -> impl Future<Output = Result<T, Error>> + Send + use<T> {
         let (sender, answer) = oneshot::channel();
-        // Without a link, the sender is dropped here: the answer is `Closed`.
-        if let Some(open) = lock(&self.0).as_mut() {
+        let mut request = Some(Waiting { sender, ended });
+        if let Some(open) = lock(&self.0).as_mut()
+            && let Some(request) = request.take()
+        {
             let id = open.count;
             open.count += 1;
-            open.waiting.insert(id, sender);
+            open.waiting.insert(id, request);
             let message = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
             let _ = open.out.send(format!("{message}\n"));
+        }
+        // Still here: there is no link any more.
+        if let Some(request) = request {
+            request.end(Err(Error::Closed));
         }
         async {
             let result = answer.await.map_err(|_| Error::Closed)??;
@@ -94,12 +126,12 @@ impl Link {
 
     /// Gives the answer of the program to the request that waits for it.
     pub(crate) fn receive(&self, message: &mut Value) {
-        let sender = message
+        let request = message
             .get("id")
             .and_then(Value::as_u64)
             .and_then(|id| lock(&self.0).as_mut()?.waiting.remove(&id));
-        if let Some(sender) = sender {
-            let _ = sender.send(match message.get("error") {
+        if let Some(request) = request {
+            request.end(match message.get("error") {
                 Some(error) => Err(Error::from_program(error)),
                 None => Ok(crate::take(message, "result")),
             });

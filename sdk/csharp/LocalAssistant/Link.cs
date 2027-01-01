@@ -8,7 +8,7 @@ namespace LocalAssistant;
 internal sealed class Link
 {
     private readonly Channel<string> _lines = Channel.CreateUnbounded<string>();
-    private readonly Dictionary<long, TaskCompletionSource<JsonNode?>> _waiting = [];
+    private readonly Dictionary<long, Waiting> _waiting = [];
     private readonly Lock _lock = new();
     private long _count;
     private bool _isCut;
@@ -21,7 +21,7 @@ internal sealed class Link
     /// <summary>Closes the input of the program, and refuses the requests that wait.</summary>
     public void Cut()
     {
-        List<TaskCompletionSource<JsonNode?>> waiting;
+        List<Waiting> waiting;
         lock (_lock)
         {
             _isCut = true;
@@ -30,9 +30,10 @@ internal sealed class Link
         }
 
         _lines.Writer.TryComplete();
-        foreach (var answer in waiting)
+        foreach (var request in waiting)
         {
-            answer.TrySetException(Closed());
+            request.Ended?.Invoke();
+            request.Answer.TrySetException(Closed());
         }
     }
 
@@ -49,7 +50,10 @@ internal sealed class Link
             ["error"] = new JsonObject { ["code"] = code, ["message"] = message },
         });
 
-    public Task<JsonNode?> RequestAsync(string method, JsonObject parameters)
+    /// <param name="method">Name of the request.</param>
+    /// <param name="parameters">Content of the request.</param>
+    /// <param name="ended">Runs before the answer is given: the caller that waits sees its effect.</param>
+    public Task<JsonNode?> RequestAsync(string method, JsonObject parameters, Action? ended = null)
     {
         var answer = new TaskCompletionSource<JsonNode?>(TaskCreationOptions.RunContinuationsAsynchronously);
         long id;
@@ -57,11 +61,12 @@ internal sealed class Link
         {
             if (_isCut)
             {
+                ended?.Invoke();
                 return Task.FromException<JsonNode?>(Closed());
             }
 
             id = _count++;
-            _waiting.Add(id, answer);
+            _waiting.Add(id, new Waiting(answer, ended));
         }
 
         Send(new JsonObject { ["id"] = id, ["method"] = method, ["params"] = parameters });
@@ -76,27 +81,43 @@ internal sealed class Link
             return;
         }
 
-        TaskCompletionSource<JsonNode?>? answer;
+        Waiting? request;
         lock (_lock)
         {
-            _waiting.Remove(id, out answer);
+            _waiting.Remove(id, out request);
         }
 
+        if (request is null)
+        {
+            return;
+        }
+
+        request.Ended?.Invoke();
         if (message["error"] is JsonObject error)
         {
-            answer?.TrySetException(ErrorOf(error));
+            request.Answer.TrySetException(ErrorOf(error));
         }
         else
         {
-            answer?.TrySetResult(message["result"]);
+            request.Answer.TrySetResult(message["result"]);
         }
     }
+
+    private sealed record Waiting(TaskCompletionSource<JsonNode?> Answer, Action? Ended);
 
     private static AssistantException ErrorOf(JsonObject error)
     {
         if (error["data"] is JsonObject data && data["missingModels"] is JsonArray models)
         {
-            return new MissingModelsException(Wire.Read<List<Model>>(models));
+            try
+            {
+                return new MissingModelsException(Wire.Read<List<Model>>(models));
+            }
+            catch (JsonException unknown)
+            {
+                // A newer program: the request must still end.
+                return new AssistantException($"missing models: {models.ToJsonString()}", unknown);
+            }
         }
 
         var reason = error["data"]?.GetValueKind() == JsonValueKind.String ? error["data"] : error["message"];

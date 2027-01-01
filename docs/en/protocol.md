@@ -171,7 +171,8 @@ The methods wait for the program: do not call them from the thread of a window. 
 
 ## The same in every SDK
 
-- A card can call `open` or `close`.
+- The calls of the SDKs for C# and Java do not arrive on the thread of a window: go back to it before you show a card.
+- A card can call `open` or `close`. The display of an event must not wait for the assistant.
 - A field absent from the answer of a card keeps its value. A field without a value is refused.
 - An error in the display is given to the application, and does not stop the request.
 

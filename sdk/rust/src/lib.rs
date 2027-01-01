@@ -226,14 +226,11 @@ impl<H: Host> LocalAssistant<H> {
         let prompt = [json!({ "type": "text", "text": request })];
         let params = json!({ "sessionId": session, "prompt": prompt });
         let shared = self.shared.clone();
-        let answer = shared.link.request::<Value>("session/prompt", params);
-        let request = tokio::spawn(async move {
-            let answer = answer.await;
-            shared.is_busy.store(false, Ordering::Release);
-            answer
-        });
+        let free = move || shared.is_busy.store(false, Ordering::Release);
+        let link = &self.shared.link;
+        let answer = link.request_then::<Value>("session/prompt", params, Box::new(free));
         let mut asking = Asking(Some(self));
-        let answer = request.await.unwrap_or(Err(Error::Closed));
+        let answer = answer.await;
         asking.0 = None;
         let answer = answer?;
         Ok(match answer["stopReason"].as_str() {

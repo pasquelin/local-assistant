@@ -156,7 +156,10 @@ public abstract record McpServer(string Name)
 }
 
 /// <summary>The application, seen by the assistant.</summary>
-/// <remarks>When the person stops the request, the token of the card is cancelled: close its window there.</remarks>
+/// <remarks>
+/// The calls do not arrive on the thread of a window: go back to it first, for example with a Dispatcher.
+/// When the person stops the request, the token of the card is cancelled: close its window there.
+/// </remarks>
 public interface IAssistantHost
 {
     /// <summary>Executes an action with the rights of the person. An exception is told to the assistant.</summary>
@@ -207,6 +210,9 @@ public sealed class MissingModelsException(IReadOnlyList<Model> models)
 /// <summary>The JSON of the protocol.</summary>
 internal static class Wire
 {
+    /// <summary>Values of an action can be deep.</summary>
+    public const int MaxDepth = 1000;
+
     /// <summary>A newer program can add fields to its messages: the SDK ignores them.</summary>
     private static readonly JsonSerializerOptions Options = Create(JsonUnmappedMemberHandling.Skip);
 
@@ -216,6 +222,7 @@ internal static class Wire
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+        MaxDepth = MaxDepth,
         UnmappedMemberHandling = unknown,
         RespectRequiredConstructorParameters = true,
         RespectNullableAnnotations = true,
