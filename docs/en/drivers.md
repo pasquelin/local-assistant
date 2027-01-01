@@ -59,7 +59,7 @@ All SDKs use the same protocol. The first ones cover the most used languages:
 | Swift | macOS | On request |
 | Go | Tools, servers | On request |
 
-TypeScript, Rust and Python exist; C#, Java and Kotlin are planned. The TypeScript SDK uses the official ACP kit. Each other SDK carries the small part of the protocol that it needs: this works in every language, and adds almost no dependency.
+Every SDK of this table exists, except those on request. The TypeScript SDK uses the official ACP kit. Each other SDK carries the small part of the protocol that it needs: this works in every language, and adds almost no dependency.
 
 ## Conformity
 

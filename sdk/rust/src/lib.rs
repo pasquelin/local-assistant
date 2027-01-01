@@ -226,8 +226,9 @@ impl<H: Host> LocalAssistant<H> {
         let prompt = [json!({ "type": "text", "text": request })];
         let params = json!({ "sessionId": session, "prompt": prompt });
         let shared = self.shared.clone();
+        let answer = shared.link.request::<Value>("session/prompt", params);
         let request = tokio::spawn(async move {
-            let answer = shared.link.request::<Value>("session/prompt", params).await;
+            let answer = answer.await;
             shared.is_busy.store(false, Ordering::Release);
             answer
         });

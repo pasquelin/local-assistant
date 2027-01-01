@@ -24,6 +24,8 @@ cargo build --workspace
 cargo test --workspace
 (cd sdk/typescript && npm ci && npm run build && npm test)
 (cd sdk/python && python3 -m unittest discover -s tests -t .)
+dotnet run --project sdk/csharp/Tests
+gradle -p sdk/java build
 ```
 
 The measurement needs the models: `cargo run --release -- bench tuning-en tuning-fr`.

@@ -1,0 +1,539 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace LocalAssistant;
+
+/// <summary>The assistant of one application, in its own program.</summary>
+public sealed class AssistantClient : IAsyncDisposable
+{
+    private const string ApprovalKey = "local-assistant/approval";
+    private const string QuestionsKey = "local-assistant/questions";
+
+    /// <summary>Time given to the program to free its memory before it is killed.</summary>
+    private static readonly TimeSpan CloseTime = TimeSpan.FromSeconds(3);
+
+    /// <summary>Time given to read its last words: a program that it started can keep them open.</summary>
+    private static readonly TimeSpan LastTime = TimeSpan.FromSeconds(1);
+
+    private readonly AssistantOptions _options;
+    private readonly IAssistantHost _host;
+    private readonly Process _process;
+    private readonly Link _link;
+    private readonly Task _reading;
+    private readonly Task _errors;
+    private readonly Lock _lock = new();
+
+    /// <summary>Written by the program before its start: tells why it refuses to start.</summary>
+    private StringBuilder? _reason = new();
+
+    /// <summary>Cancelled when the person stops the request. Each request has its own.</summary>
+    private CancellationTokenSource _stopped = new();
+    private string? _session;
+    private bool _isBusy;
+    private Task? _closing;
+
+    private AssistantClient(AssistantOptions options, IAssistantHost host, Process process)
+    {
+        _options = options;
+        _host = host;
+        _process = process;
+        _link = new Link(process.StandardInput);
+        _errors = RepeatAsync();
+        _reading = ReadAsync();
+    }
+
+    /// <summary>Starts the program. The models open later, with <see cref="OpenAsync"/>.</summary>
+    /// <exception cref="AssistantException">The program does not exist, or refuses its settings.</exception>
+    public static async Task<AssistantClient> StartAsync(AssistantOptions options, IAssistantHost host)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(host);
+        var utf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+        var start = new ProcessStartInfo(options.Program)
+        {
+            CreateNoWindow = true,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            StandardInputEncoding = utf8,
+            StandardOutputEncoding = utf8,
+            StandardErrorEncoding = utf8,
+        };
+        if (options.Settings is { } settings)
+        {
+            start.ArgumentList.Add("--settings");
+            start.ArgumentList.Add(Wire.Line(settings));
+        }
+
+        start.ArgumentList.Add("acp");
+        Process process;
+        try
+        {
+            process = Process.Start(start) ?? throw Link.Closed();
+        }
+        catch (Win32Exception error)
+        {
+            throw new AssistantException($"the program does not start: {error.Message}", error);
+        }
+
+        var client = new AssistantClient(options, host, process);
+        try
+        {
+            var form = new JsonObject { ["elicitation"] = new JsonObject { ["form"] = new JsonObject() } };
+            var hello = new JsonObject { ["protocolVersion"] = 1, ["clientCapabilities"] = form };
+            await client._link.RequestAsync("initialize", hello).ConfigureAwait(false);
+        }
+        catch (AssistantException error)
+        {
+            await client.CloseAsync().ConfigureAwait(false);
+            var reason = client.TakeReason();
+            throw reason.Length > 0 ? new AssistantException(reason, error) : error;
+        }
+
+        client.TakeReason();
+        return client;
+    }
+
+    /// <summary>Opens the models, and starts an empty conversation.</summary>
+    /// <returns>The MCP servers that do not answer: the others work.</returns>
+    /// <exception cref="MissingModelsException">A model is absent.</exception>
+    public async Task<IReadOnlyList<string>> OpenAsync()
+    {
+        // The program stops the former request: its card must not stay.
+        CloseCard();
+        var answer = await _link.RequestAsync("session/new", new JsonObject
+        {
+            ["cwd"] = Environment.CurrentDirectory,
+            ["mcpServers"] = new JsonArray([.. _options.McpServers.Select(ServerOf)]),
+            ["_meta"] = new JsonObject { ["local-assistant/application"] = Wire.Write(_options.Application) },
+        }).ConfigureAwait(false);
+        lock (_lock)
+        {
+            _session = answer?["sessionId"]?.GetValue<string>();
+        }
+
+        return answer?["_meta"]?["local-assistant/problems"] is JsonArray problems
+            ? Wire.Read<List<string>>(problems)
+            : [];
+    }
+
+    /// <summary>Answers a request. The text arrives piece by piece in <see cref="IAssistantHost.OnEvent"/>.</summary>
+    /// <param name="request">What the person wants.</param>
+    /// <param name="stop">Stops the request, as <see cref="Stop"/>.</param>
+    public async Task<Outcome> AskAsync(string request, CancellationToken stop = default)
+    {
+        string session;
+        lock (_lock)
+        {
+            session = Opened();
+            if (_isBusy)
+            {
+                throw new AssistantException("a request is already in progress");
+            }
+
+            _isBusy = true;
+            _stopped = new CancellationTokenSource();
+        }
+
+        try
+        {
+            var asking = _link.RequestAsync("session/prompt", new JsonObject
+            {
+                ["sessionId"] = session,
+                ["prompt"] = new JsonArray(new JsonObject { ["type"] = "text", ["text"] = request }),
+            });
+            using var registration = stop.Register(Stop);
+            var answer = await asking.ConfigureAwait(false);
+            return answer?["stopReason"]?.GetValue<string>() switch
+            {
+                "cancelled" => Outcome.Stopped,
+                "end_turn" => Outcome.Done,
+                _ => Outcome.TooLong,
+            };
+        }
+        finally
+        {
+            lock (_lock)
+            {
+                _isBusy = false;
+            }
+        }
+    }
+
+    /// <summary>Stops the request in progress, and closes its card.</summary>
+    public void Stop()
+    {
+        string? session;
+        lock (_lock)
+        {
+            session = _session;
+        }
+
+        if (session is not null)
+        {
+            _link.Notify("session/cancel", new JsonObject { ["sessionId"] = session });
+        }
+
+        CloseCard();
+    }
+
+    /// <summary>Changes the conversation model, and keeps the conversation.</summary>
+    public Task UseModelAsync(string id)
+    {
+        string session;
+        lock (_lock)
+        {
+            session = Opened();
+        }
+
+        var parameters = new JsonObject { ["sessionId"] = session, ["configId"] = "model", ["value"] = id };
+        return _link.RequestAsync("session/set_config_option", parameters);
+    }
+
+    public Task<IReadOnlyList<Model>> GetModelsAsync() => ModelsAsync("list", []);
+
+    /// <summary>Downloads a model, or the rest of it. <see cref="IAssistantHost.OnProgress"/> receives the bytes.</summary>
+    public Task<IReadOnlyList<Model>> DownloadModelAsync(string id) => ModelsAsync("download", new() { ["id"] = id });
+
+    public void StopDownload(string id) => _link.Notify("_local-assistant/models/stop", new() { ["id"] = id });
+
+    public Task<IReadOnlyList<Model>> RemoveModelAsync(string id) => ModelsAsync("remove", new() { ["id"] = id });
+
+    /// <summary>Stops the program: the conversation is erased and the memory is free.</summary>
+    public Task CloseAsync()
+    {
+        lock (_lock)
+        {
+            return _closing ??= EndAsync();
+        }
+    }
+
+    public async ValueTask DisposeAsync() => await CloseAsync().ConfigureAwait(false);
+
+    private static JsonObject ServerOf(McpServer server)
+    {
+        static JsonArray Pairs(IReadOnlyDictionary<string, string> values) =>
+            new([.. values.Select(pair => new JsonObject { ["name"] = pair.Key, ["value"] = pair.Value })]);
+
+        return server switch
+        {
+            McpServer.Command own => new JsonObject
+            {
+                ["name"] = own.Name,
+                ["command"] = own.Program,
+                ["args"] = Wire.Write(own.Arguments),
+                ["env"] = Pairs(own.Environment),
+            },
+            McpServer.Http own => new JsonObject
+            {
+                ["type"] = "http",
+                ["name"] = own.Name,
+                ["url"] = own.Url.OriginalString,
+                ["headers"] = Pairs(own.Headers),
+            },
+            _ => throw new NotSupportedException(server.GetType().Name),
+        };
+    }
+
+    private static AssistantEvent? EventOf(JsonNode? update)
+    {
+        var id = update?["toolCallId"]?.ToString() ?? "";
+        switch (update?["sessionUpdate"]?.ToString())
+        {
+            case "agent_message_chunk":
+                return update["content"]?["text"] is { } text ? new AssistantEvent.Text(text.ToString()) : null;
+            case "tool_call":
+                var input = update["rawInput"] as JsonObject;
+                return new AssistantEvent.Started(
+                    id,
+                    update["title"]?.ToString() ?? "",
+                    update["kind"]?.ToString() == "edit",
+                    input?["action"]?.ToString(),
+                    input?["values"]?.DeepClone());
+            case "tool_call_update":
+                return new AssistantEvent.Ended(id, update["status"]?.ToString() == "completed");
+            default:
+                return null;
+        }
+    }
+
+    private static bool IsSimple(JsonNode? value) => value?.GetValueKind()
+        is JsonValueKind.String or JsonValueKind.Number or JsonValueKind.True or JsonValueKind.False;
+
+    private async Task<IReadOnlyList<Model>> ModelsAsync(string command, JsonObject parameters)
+    {
+        var answer = await _link.RequestAsync($"_local-assistant/models/{command}", parameters).ConfigureAwait(false);
+        return Wire.Read<List<Model>>(answer?["models"]);
+    }
+
+    private string Opened() => _session ?? throw new AssistantException("open the assistant first, with OpenAsync()");
+
+    private string TakeReason()
+    {
+        lock (_lock)
+        {
+            var reason = _reason?.ToString().Trim() ?? "";
+            _reason = null;
+            return reason;
+        }
+    }
+
+    private void CloseCard()
+    {
+        CancellationTokenSource stopped;
+        lock (_lock)
+        {
+            stopped = _stopped;
+        }
+
+        Guard(stopped.Cancel);
+    }
+
+    /// <summary>An error of the interface is told to the application, never to the program.</summary>
+    private void Guard(Action tell)
+    {
+        try
+        {
+            tell();
+        }
+#pragma warning disable CA1031 // The application can throw anything.
+        catch (Exception error)
+        {
+            Failed(error);
+        }
+    }
+
+    private void Failed(Exception error)
+    {
+        try
+        {
+            _host.OnError(error);
+        }
+        catch (Exception own)
+        {
+            Trace.TraceError(own.ToString());
+        }
+    }
+#pragma warning restore CA1031
+
+    private async Task EndAsync()
+    {
+        // Leaves the lock of the caller, and the thread of a card that closes the assistant.
+        await Task.Yield();
+        _link.Cut();
+        CloseCard();
+        using (var late = new CancellationTokenSource(CloseTime))
+        {
+            try
+            {
+                await _process.WaitForExitAsync(late.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                _process.Kill(entireProcessTree: true);
+            }
+        }
+
+        await Task.WhenAny(Task.WhenAll(_reading, _errors), Task.Delay(LastTime)).ConfigureAwait(false);
+        _process.Dispose();
+    }
+
+    private async Task RepeatAsync()
+    {
+        try
+        {
+            while (await _process.StandardError.ReadLineAsync().ConfigureAwait(false) is { } line)
+            {
+                lock (_lock)
+                {
+                    _reason?.AppendLine(line);
+                }
+
+                await Console.Error.WriteLineAsync(line).ConfigureAwait(false);
+            }
+        }
+        catch (Exception error) when (error is IOException or ObjectDisposedException or InvalidOperationException)
+        {
+            // Closed while a program that it started kept this output open.
+        }
+    }
+
+    private async Task ReadAsync()
+    {
+        try
+        {
+            while (await _process.StandardOutput.ReadLineAsync().ConfigureAwait(false) is { } line)
+            {
+                Receive(line);
+            }
+        }
+        catch (Exception error) when (error is IOException or ObjectDisposedException or InvalidOperationException)
+        {
+            // Same end as a closed output.
+        }
+
+        _link.Cut();
+        CloseCard();
+    }
+
+    private void Receive(string line)
+    {
+        JsonObject? message;
+        try
+        {
+            message = JsonNode.Parse(line) as JsonObject;
+        }
+        catch (JsonException)
+        {
+            return;
+        }
+
+        var id = message?["id"];
+        var parameters = message?["params"];
+        switch (message?["method"]?.ToString())
+        {
+            case null when message is not null:
+                _link.Receive(message);
+                break;
+            case "_local-assistant/run" when id is not null:
+                _ = Task.Run(() => RunAsync(id, parameters));
+                break;
+            case "elicitation/create" when id is not null:
+                CancellationToken stopped;
+                lock (_lock)
+                {
+                    stopped = _stopped.Token;
+                }
+
+                _ = Task.Run(() => ShowAsync(id, parameters, stopped), CancellationToken.None);
+                break;
+            case not null when id is not null:
+                _link.Refuse(id, -32601, "Method not found");
+                break;
+            case "session/update":
+                if (EventOf(parameters?["update"]) is { } update)
+                {
+                    Guard(() => _host.OnEvent(update));
+                }
+
+                break;
+            case "_local-assistant/forgotten":
+                var count = parameters?["count"]?.GetValue<int>() ?? 0;
+                Guard(() => _host.OnEvent(new AssistantEvent.Forgotten(count)));
+                break;
+            case "_local-assistant/models/progress":
+                Guard(() => _host.OnProgress(Wire.Read<DownloadProgress>(parameters)));
+                break;
+            default:
+                break;
+        }
+    }
+
+#pragma warning disable CA1031 // The application can throw anything.
+    private async Task RunAsync(JsonNode id, JsonNode? parameters)
+    {
+        string text;
+        var isError = false;
+        try
+        {
+            var values = parameters?["values"]?.DeepClone() as JsonObject ?? [];
+            var answer = await _host.RunAsync(parameters?["action"]?.ToString() ?? "", values).ConfigureAwait(false);
+            try
+            {
+                text = answer?.GetValueKind() == JsonValueKind.String ? answer.ToString() : Wire.Line(answer);
+            }
+            catch (Exception error)
+            {
+                // Not an error of the action: the assistant must not do it again.
+                Failed(error);
+                text = $"The action is done. Its answer cannot be read: {error.Message}";
+            }
+        }
+        catch (Exception error)
+        {
+            text = error.Message;
+            isError = true;
+        }
+
+        _link.Answer(id, new JsonObject { ["text"] = text, ["isError"] = isError });
+    }
+
+    private async Task ShowAsync(JsonNode id, JsonNode? parameters, CancellationToken stopped)
+    {
+        JsonObject? content = null;
+        try
+        {
+            if (!stopped.IsCancellationRequested)
+            {
+                var answer = ContentAsync(parameters?["_meta"], stopped);
+                // A card that ignores the stop must not keep the program waiting.
+                content = await answer.WaitAsync(stopped).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException) when (stopped.IsCancellationRequested)
+        {
+        }
+        catch (Exception error)
+        {
+            Failed(error);
+        }
+
+        // A card answered after the stop is not a yes.
+        var isYes = content is not null && !stopped.IsCancellationRequested;
+        _link.Answer(id, isYes
+            ? new JsonObject { ["action"] = "accept", ["content"] = content }
+            : new JsonObject { ["action"] = "decline" });
+    }
+#pragma warning restore CA1031
+
+    private async Task<JsonObject?> ContentAsync(JsonNode? meta, CancellationToken stopped)
+    {
+        var content = new JsonObject();
+        if (meta?[ApprovalKey] is { } card)
+        {
+            var approval = Wire.Read<Approval>(card);
+            var values = await _host.ApproveAsync(approval, stopped).ConfigureAwait(false);
+            if (values is null)
+            {
+                return null;
+            }
+
+            foreach (var (name, value) in values)
+            {
+                // A form carries only simple values: a card never lets correct the others.
+                if (IsSimple(value))
+                {
+                    content[name] = value!.DeepClone();
+                }
+                else if (approval.Fields.Any(field => field.Name == name))
+                {
+                    // Without this, the action would run with the value that the person removed.
+                    throw new InvalidOperationException($"the field {name} has no simple value");
+                }
+            }
+
+            // Refuses here a number that JSON cannot write, such as NaN.
+            Wire.Line(content);
+            return content;
+        }
+
+        var questions = Wire.Read<List<Question>>(meta?[QuestionsKey]);
+        var answers = await _host.AskAsync(questions, stopped).ConfigureAwait(false);
+        if (answers is null)
+        {
+            return null;
+        }
+
+        for (var index = 0; index < questions.Count; index++)
+        {
+            var own = index < answers.Count ? answers[index] : [];
+            content[index == 0 ? "answer" : $"answer-{index + 1}"] =
+                questions[index].IsMultiple ? Wire.Write(own) : own.Count > 0 ? own[0] : "";
+        }
+
+        return content;
+    }
+}

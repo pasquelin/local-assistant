@@ -71,23 +71,25 @@ impl Link {
         self.send(&json!({ "jsonrpc": "2.0", "id": id, "error": error }));
     }
 
-    pub(crate) async fn request<T: DeserializeOwned>(
+    /// Sends now, and gives the answer later: a stop sent just after cannot arrive first.
+    pub(crate) fn request<T: DeserializeOwned>(
         &self,
         method: &str,
         params: Value,
-    ) -> Result<T, Error> {
+    ) -> impl Future<Output = Result<T, Error>> + Send + use<T> {
         let (sender, answer) = oneshot::channel();
-        {
-            let mut own = lock(&self.0);
-            let open = own.as_mut().ok_or(Error::Closed)?;
+        // Without a link, the sender is dropped here: the answer is `Closed`.
+        if let Some(open) = lock(&self.0).as_mut() {
             let id = open.count;
             open.count += 1;
             open.waiting.insert(id, sender);
             let message = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
             let _ = open.out.send(format!("{message}\n"));
         }
-        let result = answer.await.map_err(|_| Error::Closed)??;
-        serde_json::from_value(result).map_err(|error| Error::Program(error.to_string()))
+        async {
+            let result = answer.await.map_err(|_| Error::Closed)??;
+            serde_json::from_value(result).map_err(|error| Error::Program(error.to_string()))
+        }
     }
 
     /// Gives the answer of the program to the request that waits for it.

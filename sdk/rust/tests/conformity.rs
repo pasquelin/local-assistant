@@ -313,21 +313,33 @@ impl Host for Broken {
 
 #[tokio::test]
 async fn a_panic_of_the_interface_does_not_block_the_request() {
-    let folder = tempfile::tempdir().unwrap();
-    let path = folder.path().join("case.json");
     let update = json!({ "sessionUpdate": "agent_message_chunk", "content": { "text": "One" } });
-    let steps = json!({ "exchange": [
-        { "get": [{ "id": "$a", "method": "initialize" }] },
-        { "send": { "id": "$a", "result": {} } },
-        { "get": [{ "id": "$b", "method": "session/new" }] },
-        { "send": { "id": "$b", "result": { "sessionId": "s" } } },
+    let (assistant, _folder) = opened(json!([
         { "get": [{ "id": "$c", "method": "session/prompt" }] },
         { "send": { "method": "session/update", "params": { "update": update } } },
         { "send": { "id": "r", "method": "_local-assistant/run", "params": { "action": "a", "values": {} } } },
         { "get": [{ "id": "r", "result": { "isError": true } }] },
         { "send": { "id": "$c", "result": { "stopReason": "end_turn" } } }
-    ] });
-    fs::write(&path, steps.to_string()).unwrap();
+    ]))
+    .await;
+    let asked = tokio::time::timeout(Duration::from_secs(5), assistant.ask("Hello"));
+    assert!(asked.await.unwrap().is_ok());
+    assistant.close().await;
+}
+
+/// An assistant that is open, then plays these steps.
+async fn opened(steps: Value) -> (LocalAssistant<Broken>, tempfile::TempDir) {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("case.json");
+    let mut exchange = json!([
+        { "get": [{ "id": "$a", "method": "initialize" }] },
+        { "send": { "id": "$a", "result": {} } },
+        { "get": [{ "id": "$b", "method": "session/new" }] },
+        { "send": { "id": "$b", "result": { "sessionId": "s" } } }
+    ]);
+    let own = exchange.as_array_mut().unwrap();
+    own.extend(steps.as_array().unwrap().iter().cloned());
+    fs::write(&path, json!({ "exchange": exchange }).to_string()).unwrap();
     let options = Options {
         program: program("local-assistant-replay"),
         settings: Some(json!({ "replay": path, "report": folder.path().join("report") })),
@@ -335,7 +347,33 @@ async fn a_panic_of_the_interface_does_not_block_the_request() {
     };
     let assistant = LocalAssistant::start(options, Broken).await.unwrap();
     assistant.open().await.unwrap();
-    let asked = tokio::time::timeout(Duration::from_secs(5), assistant.ask("Hello"));
-    assert!(asked.await.unwrap().is_ok());
+    (assistant, folder)
+}
+
+/// Runs a future only once, then drops it.
+async fn once<T>(work: impl Future<Output = T>) {
+    tokio::select! {
+        biased;
+        _ = work => panic!("it cannot be finished"),
+        () = std::future::ready(()) => {}
+    }
+}
+
+#[tokio::test]
+async fn a_dropped_request_is_stopped_and_stays_busy_until_its_end() {
+    let (assistant, _folder) = opened(json!([
+        { "get": [{ "id": "$c", "method": "session/prompt" }] },
+        { "get": [{ "method": "session/cancel" }] },
+        { "send": { "id": "$c", "result": { "stopReason": "cancelled" } } },
+        { "get": [{ "id": "$m", "method": "_local-assistant/models/list" }] },
+        { "send": { "id": "$m", "result": { "models": [] } } },
+        { "get": [{ "id": "$d", "method": "session/prompt" }] },
+        { "send": { "id": "$d", "result": { "stopReason": "end_turn" } } }
+    ]))
+    .await;
+    once(assistant.ask("Hello")).await;
+    assert!(matches!(assistant.ask("Again").await, Err(Error::Busy)));
+    assistant.models().await.unwrap();
+    assert!(assistant.ask("Again").await.is_ok());
     assistant.close().await;
 }

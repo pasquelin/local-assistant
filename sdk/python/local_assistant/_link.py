@@ -61,17 +61,16 @@ class Link:
             # A name of file can carry characters that no text can: the rest of the line must go.
             self._writer.write(line.encode(errors="replace"))
 
-    async def request(self, method: str, params: Json) -> Json:
-        if not self._is_open:
-            raise AssistantError(CLOSED)
-        number = next(self._count)
+    def request(self, method: str, params: Json) -> asyncio.Future[Json]:
+        """Sends now, and gives the answer later: a stop sent just after cannot arrive first."""
         answer: asyncio.Future[Json] = asyncio.get_running_loop().create_future()
+        if not self._is_open:
+            answer.set_exception(AssistantError(CLOSED))
+            return answer
+        number = next(self._count)
         self._waiting[number] = answer
-        try:
-            self.send({"id": number, "method": method, "params": params})
-            return await answer
-        finally:
-            self._waiting.pop(number, None)
+        self.send({"id": number, "method": method, "params": params})
+        return answer
 
     def cut(self) -> None:
         """Closes the input of the program, and refuses the requests that wait."""
@@ -91,7 +90,7 @@ class Link:
                 if "method" in message:
                     self._receive(message["method"], message.get("params") or {}, message.get("id"))
                     continue
-                answer = self._waiting.get(message.get("id"))
+                answer = self._waiting.pop(message.get("id"), None)
                 if answer is None or answer.done():
                     continue
                 if "error" in message:

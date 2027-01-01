@@ -39,11 +39,50 @@ jobs:
           npm ci
           npm run build
           npm test
+
+  # The SDKs on the other systems. The program that plays the exchanges needs no model.
+  sdks:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: cargo build --locked -p local-assistant-replay
+      - run: cargo test --locked -p local-assistant-replay -p local-assistant-sdk
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - working-directory: sdk/typescript
+        run: |
+          npm ci
+          node --test test/conformity.test.ts
       - uses: actions/setup-python@v7
         with:
           python-version: '3.10'
       - working-directory: sdk/python
         run: |
-          python3 -m unittest discover -s tests -t .
+          python -m unittest discover -s tests -t .
           pip install --disable-pip-version-check mypy==2.5.0
           mypy
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - run: |
+          dotnet run --project sdk/csharp/Tests
+          dotnet build examples/csharp
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: 9.9.4
+      - run: gradle -p sdk/java build

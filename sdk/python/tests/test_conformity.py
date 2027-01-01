@@ -249,6 +249,25 @@ class Conformity(unittest.IsolatedAsyncioTestCase):
             await assistant.close()
         self.assertEqual(len(errors), 1)
 
+    async def test_a_stop_just_after_the_request_and_a_cancelled_action(self) -> None:
+        def run(action: str, values: Values) -> Json:
+            raise asyncio.CancelledError
+
+        steps = [
+            {"get": [{"id": "$c", "method": "session/prompt"}]},
+            {"get": [{"method": "session/cancel"}]},
+            {"send": {"id": "r", "method": "_local-assistant/run", "params": {"action": "a", "values": {}}}},
+            {"get": [{"id": "r", "result": {"isError": True}}]},
+            {"send": {"id": "$c", "result": {"stopReason": "cancelled"}}},
+        ]
+        with tempfile.TemporaryDirectory() as folder:
+            assistant = await self.started(folder, steps, run=run)
+            asking = asyncio.create_task(assistant.ask("Hello"))
+            await asyncio.sleep(0)
+            assistant.stop()
+            self.assertEqual(await asyncio.wait_for(asking, 5), "stopped")
+            await assistant.close()
+
     async def test_a_cancelled_close_still_ends_the_program(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             assistant = await self.started(folder, ["hang"])

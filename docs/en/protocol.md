@@ -129,6 +129,52 @@ async with await LocalAssistant.start(
 
 When the person stops the request, the card is cancelled (`asyncio.CancelledError`): close its window there.
 
+## With C#
+
+The SDK is in [`sdk/csharp`](../../sdk/csharp). It needs .NET 10, and no other package. A complete program is in [`examples/csharp`](../../examples/csharp).
+
+```csharp
+await using var assistant = await AssistantClient.StartAsync(
+    new AssistantOptions("/path/local-assistant", Application.Parse(json)),
+    desk); // IAssistantHost: RunAsync, ApproveAsync, AskAsync
+try
+{
+    await assistant.OpenAsync();
+}
+catch (MissingModelsException missing)
+{
+    // Show missing.Models, ask the person, then: await assistant.DownloadModelAsync(id)
+}
+await assistant.AskAsync("Extend the loan of Dune by 10 days");
+```
+
+When the person stops the request, the token of the card is cancelled: close its window there.
+
+## With Java and Kotlin
+
+The same library serves both. It is in [`sdk/java`](../../sdk/java), and needs Java 17 and Gson. Complete programs are in [`examples/java`](../../examples/java) and [`examples/kotlin`](../../examples/kotlin).
+
+```java
+var options = new Options(Path.of("/path/local-assistant"), application);
+// desk: run, approve, ask
+try (var assistant = LocalAssistant.start(options, desk)) {
+    try {
+        assistant.open();
+    } catch (MissingModelsException missing) {
+        // Show missing.models(), ask the person, then: assistant.downloadModel(id)
+    }
+    assistant.ask("Extend the loan of Dune by 10 days");
+}
+```
+
+The methods wait for the program: do not call them from the thread of a window. When the person stops the request, `StopSignal` runs the function given to `onStop`: close the card there.
+
+## The same in every SDK
+
+- A card can call `open` or `close`.
+- A field absent from the answer of a card keeps its value. A field without a value is refused.
+- An error in the display is given to the application, and does not stop the request.
+
 ## Without an SDK
 
 | Message | Direction | Content |

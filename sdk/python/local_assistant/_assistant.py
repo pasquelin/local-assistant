@@ -178,9 +178,7 @@ class LocalAssistant:
         self._is_busy = True
         self._is_stopped = False
         prompt = [{"type": "text", "text": request}]
-        asking = asyncio.create_task(
-            self._link.request("session/prompt", {"sessionId": session, "prompt": prompt})
-        )
+        asking = self._link.request("session/prompt", {"sessionId": session, "prompt": prompt})
         # Free only when the program has really finished, even if the caller no longer waits.
         asking.add_done_callback(self._free)
         try:
@@ -193,7 +191,7 @@ class LocalAssistant:
             return "stopped"
         return "done" if reason == "end_turn" else "too_long"
 
-    def _free(self, asking: asyncio.Task[Json]) -> None:
+    def _free(self, asking: asyncio.Future[Json]) -> None:
         self._is_busy = False
         if not asking.cancelled():
             asking.exception()  # Already given to the caller, if they still wait.
@@ -314,7 +312,8 @@ class LocalAssistant:
             answer = self._run(action, values)
             if inspect.isawaitable(answer):
                 answer = await answer
-        except Exception as error:
+        # The SDK never cancels an action: a cancellation comes from the application.
+        except (Exception, asyncio.CancelledError) as error:
             text, is_error = str(error) or type(error).__name__, True
         else:
             try:

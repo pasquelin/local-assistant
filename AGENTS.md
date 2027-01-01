@@ -26,6 +26,8 @@ A generic, reusable local assistant. Read `docs/en/architecture.md` and `docs/en
 - First `cargo build --workspace`: the tests of the SDKs use its programs.
 - In `sdk/typescript`: `npm run build`, then `npm test`.
 - In `sdk/python`: `python3 -m unittest discover -s tests -t .` and `mypy`.
+- C#: `dotnet run --project sdk/csharp/Tests`, then `dotnet build examples/csharp`.
+- Java and Kotlin: `gradle -p sdk/java build`.
 - In `examples/electron`: `npm test` after a change of the SDK, the protocol or the example (needs the models).
 - A new SDK passes every case of `sdk/conformity`, has its other tests in its own folder, and comes with a small application in `examples/` with the fictional library.
 - Before a change of search, text or model: `cargo run --release -- bench tuning-en tuning-fr`.

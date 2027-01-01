@@ -18,7 +18,7 @@
 
 ---
 
-> **État : première version, sur macOS avec une puce Apple.** Le moteur, le terminal et les SDK TypeScript, Rust et Python fonctionnent, chacun avec un exemple. [Prends le programme ou construis-le](docs/fr/terminal.md#installer). Les modèles en ligne, Windows et Linux viennent plus tard.
+> **État : première version, sur macOS avec une puce Apple.** Le moteur, le terminal et les SDK pour TypeScript, Rust, Python, C#, Java et Kotlin fonctionnent, chacun avec un exemple. [Prends le programme ou construis-le](docs/fr/terminal.md#installer). Les modèles en ligne, Windows et Linux viennent plus tard.
 
 ## Ce qu'il fait
 
@@ -40,7 +40,7 @@ Il fonctionne comme un agent de code dans un terminal, avec deux différences. I
 | Electron | Un processus à part, relié à la fenêtre | Fonctionne |
 | Rust, Tauri | Un programme livré avec l'application, ou le moteur comme bibliothèque | Rust fonctionne, Tauri à essayer |
 | Page web | Un service sur l'ordinateur ; WebAssembly à essayer | À l'étude |
-| Autres langages | De petits SDK sur un protocole commun | TypeScript, Rust et Python fonctionnent |
+| Autres langages | De petits SDK sur un protocole commun | TypeScript, Rust, Python, C#, Java et Kotlin fonctionnent |
 
 ## Ce que ton application apporte
 

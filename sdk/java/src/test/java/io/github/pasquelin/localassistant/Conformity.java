@@ -1,0 +1,224 @@
+package io.github.pasquelin.localassistant;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonNull;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+
+/** Plays each case of {@code sdk/conformity}: {@code cargo build -p local-assistant-replay} first. */
+final class Conformity implements Host {
+    private final JsonObject own;
+    private final Map<String, Integer> places = new HashMap<>();
+    private final JsonArray events = new JsonArray();
+    private final JsonArray progress = new JsonArray();
+    private final AtomicInteger errors = new AtomicInteger();
+    /** An assertion inside a card is only a no for the assistant: kept for the end. */
+    private final ConcurrentLinkedQueue<String> problems = new ConcurrentLinkedQueue<>();
+    private volatile LocalAssistant assistant;
+
+    private Conformity(JsonObject own) {
+        this.own = own;
+    }
+
+    public static void main(String[] args) throws Exception {
+        var root = Path.of(args[0]);
+        var suffix = System.getProperty("os.name").startsWith("Windows") ? ".exe" : "";
+        var program = root.resolve("target/debug/local-assistant-replay" + suffix);
+        var reports = Files.createTempDirectory("local-assistant-");
+        List<Path> files;
+        try (var list = Files.list(root.resolve("sdk/conformity"))) {
+            files = list.filter(file -> file.toString().endsWith(".json")).sorted().toList();
+        }
+        int failures = files.size() < 16 ? 1 : 0;
+        for (var file : files) {
+            var name = file.getFileName().toString();
+            var player = new Conformity(JsonParser.parseString(Files.readString(file)).getAsJsonObject());
+            var report = reports.resolve(name);
+            var playing = new Thread(() -> player.play(program, file, report));
+            playing.setDaemon(true);
+            playing.start();
+            playing.join(20_000);
+            player.check(!playing.isAlive(), "no end");
+            System.out.println((player.problems.isEmpty() ? "ok     " : "FAILED ") + name);
+            player.problems.forEach(problem -> System.out.println("  " + problem));
+            failures += player.problems.size();
+            Files.deleteIfExists(report);
+        }
+        Files.delete(reports);
+        try {
+            LocalAssistant.start(new Options(Path.of("/absent/local-assistant"), new JsonObject()), new Conformity(new JsonObject()));
+            failures++;
+        } catch (AssistantException error) {
+            failures += error.getMessage().contains("does not start") ? 0 : 1;
+        }
+        if (failures > 0) {
+            throw new AssertionError(failures + " failures");
+        }
+    }
+
+    private void play(Path program, Path file, Path report) {
+        try {
+            var servers = new ArrayList<McpServer>();
+            list("servers").forEach(server -> servers.add(Link.GSON.fromJson(
+                    server, server.getAsJsonObject().has("command") ? McpServer.Command.class : McpServer.Http.class)));
+            var settings = Link.object("replay", file.toString(), "report", report.toString());
+            try {
+                assistant = LocalAssistant.start(
+                        new Options(program, own.getAsJsonObject("application"), settings, servers), this);
+            } catch (AssistantException error) {
+                var start = own.getAsJsonObject("start");
+                check(start != null && error.getMessage().contains(start.get("fails").getAsString()), error.toString());
+            }
+            if (assistant != null) {
+                check(!own.has("start"), "the program started");
+                list("calls").forEach(step -> call(step.getAsJsonObject()));
+                assistant.close();
+            }
+            for (var kind : List.of("run", "approve", "ask")) {
+                check(places.getOrDefault(kind, 0) == list(kind).size(), kind + ": messages did not arrive");
+            }
+            if (own.has("events")) {
+                same(events, own.get("events"));
+            }
+            same(progress, list("progress"));
+            var cards = new JsonArray();
+            cards.addAll(list("approve"));
+            cards.addAll(list("ask"));
+            var wrong = cards.asList().stream().map(JsonElement::getAsJsonObject)
+                    .filter(step -> step.has("fails") || step.has("isWrong")).count();
+            check(errors.get() == wrong, errors + " errors");
+            var end = Files.readString(report);
+            check(end.equals("ok"), end);
+        } catch (IOException | RuntimeException error) {
+            problems.add(error.toString());
+        }
+    }
+
+    private JsonArray list(String kind) {
+        return own.has(kind) ? own.getAsJsonArray(kind) : new JsonArray();
+    }
+
+    private synchronized JsonObject next(String kind) {
+        var place = places.merge(kind, 1, Integer::sum) - 1;
+        return list(kind).get(place).getAsJsonObject();
+    }
+
+    private void call(JsonObject step) {
+        var value = step.has("with") ? step.get("with").getAsString() : "";
+        var name = step.get("call").getAsString();
+        try {
+            Object given = switch (name) {
+                case "open" -> assistant.open();
+                case "ask" -> switch (assistant.ask(value)) {
+                    case DONE -> "done";
+                    case STOPPED -> "stopped";
+                    case TOO_LONG -> "tooLong";
+                };
+                case "models" -> assistant.models();
+                case "downloadModel" -> assistant.downloadModel(value);
+                case "removeModel" -> assistant.removeModel(value);
+                default -> {
+                    switch (name) {
+                        case "stop" -> assistant.stop();
+                        case "close" -> assistant.close();
+                        case "useModel" -> assistant.useModel(value);
+                        case "stopDownload" -> assistant.stopDownload(value);
+                        default -> problems.add("unknown call " + name);
+                    }
+                    yield null;
+                }
+            };
+            check(!step.has("fails") && !step.has("missing"), name + ": must fail");
+            same(Link.GSON.toJsonTree(given), step.get("gives"));
+        } catch (MissingModelsException error) {
+            same(Link.GSON.toJsonTree(error.models().stream().map(Model::id).toList()), step.get("missing"));
+        } catch (AssistantException error) {
+            check(step.has("fails") && error.getMessage().contains(step.get("fails").getAsString()), name + ": " + error);
+        }
+    }
+
+    private JsonElement reply(JsonObject step, StopSignal stop) throws InterruptedException {
+        if (step.has("during")) {
+            step.getAsJsonArray("during").forEach(call -> call(call.getAsJsonObject()));
+        }
+        if (step.has("waits")) {
+            var closed = new CountDownLatch(1);
+            stop.onStop(closed::countDown);
+            check(closed.await(5, TimeUnit.SECONDS), "the card stays open");
+        }
+        if (step.has("fails")) {
+            throw new IllegalStateException(step.get("fails").getAsString());
+        }
+        return step.has("gives") ? step.get("gives") : JsonNull.INSTANCE;
+    }
+
+    @Override
+    public JsonElement run(String action, JsonObject values) {
+        var step = next("run");
+        same(new JsonPrimitive(action), step.get("action"));
+        same(values, step.get("values"));
+        if (step.has("fails")) {
+            throw new IllegalStateException(step.get("fails").getAsString());
+        }
+        return step.get("gives");
+    }
+
+    @Override
+    public JsonObject approve(Approval approval, StopSignal stop) throws InterruptedException {
+        var step = next("approve");
+        same(Link.GSON.toJsonTree(approval), step.get("card"));
+        return reply(step, stop) instanceof JsonObject values ? values : null;
+    }
+
+    @Override
+    public List<List<String>> ask(List<Question> questions, StopSignal stop) throws InterruptedException {
+        var step = next("ask");
+        same(Link.GSON.toJsonTree(questions), step.get("questions"));
+        return Link.GSON.fromJson(reply(step, stop), new com.google.gson.reflect.TypeToken<List<List<String>>>() {});
+    }
+
+    @Override
+    public void onEvent(Event event) {
+        var given = Link.GSON.toJsonTree(event).getAsJsonObject();
+        if (given.has("action") && given.get("action").isJsonNull()) {
+            given.remove("action");
+        }
+        given.addProperty("type", event.getClass().getSimpleName().toLowerCase(java.util.Locale.ROOT));
+        events.add(given);
+    }
+
+    @Override
+    public void onProgress(Progress step) {
+        progress.add(Link.GSON.toJsonTree(step));
+    }
+
+    @Override
+    public void onError(Throwable error) {
+        errors.incrementAndGet();
+    }
+
+    private void same(JsonElement given, JsonElement expected) {
+        var wanted = expected == null ? JsonNull.INSTANCE : expected;
+        check(Objects.equals(given, wanted), "given " + given + ", expected " + wanted);
+    }
+
+    private void check(boolean isRight, String problem) {
+        if (!isRight) {
+            problems.add(problem);
+        }
+    }
+}

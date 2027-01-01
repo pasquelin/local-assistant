@@ -129,6 +129,52 @@ async with await LocalAssistant.start(
 
 Quand la personne arrête la demande, la carte est annulée (`asyncio.CancelledError`) : ferme alors sa fenêtre.
 
+## Avec C#
+
+Le SDK est dans [`sdk/csharp`](../../sdk/csharp). Il a besoin de .NET 10, et d'aucun autre paquet. Un programme complet est dans [`examples/csharp`](../../examples/csharp).
+
+```csharp
+await using var assistant = await AssistantClient.StartAsync(
+    new AssistantOptions("/path/local-assistant", Application.Parse(json)),
+    desk); // IAssistantHost: RunAsync, ApproveAsync, AskAsync
+try
+{
+    await assistant.OpenAsync();
+}
+catch (MissingModelsException missing)
+{
+    // Montre missing.Models, demande à la personne, puis : await assistant.DownloadModelAsync(id)
+}
+await assistant.AskAsync("Extend the loan of Dune by 10 days");
+```
+
+Quand la personne arrête la demande, le jeton (*token*) de la carte est annulé : ferme alors sa fenêtre.
+
+## Avec Java et Kotlin
+
+La même bibliothèque sert les deux. Elle est dans [`sdk/java`](../../sdk/java), et a besoin de Java 17 et de Gson. Des programmes complets sont dans [`examples/java`](../../examples/java) et [`examples/kotlin`](../../examples/kotlin).
+
+```java
+var options = new Options(Path.of("/path/local-assistant"), application);
+// desk: run, approve, ask
+try (var assistant = LocalAssistant.start(options, desk)) {
+    try {
+        assistant.open();
+    } catch (MissingModelsException missing) {
+        // Montre missing.models(), demande à la personne, puis : assistant.downloadModel(id)
+    }
+    assistant.ask("Extend the loan of Dune by 10 days");
+}
+```
+
+Les méthodes attendent le programme : ne les appelle pas depuis le fil d'une fenêtre (*thread*). Quand la personne arrête la demande, `StopSignal` lance la fonction donnée à `onStop` : ferme alors la carte.
+
+## Pareil dans chaque SDK
+
+- Une carte peut appeler `open` ou `close`.
+- Un champ absent de la réponse d'une carte garde sa valeur. Un champ sans valeur est refusé.
+- Une erreur de l'affichage est donnée à l'application, et n'arrête pas la demande.
+
 ## Sans SDK
 
 | Message | Sens | Contenu |
