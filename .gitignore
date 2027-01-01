@@ -13,3 +13,5 @@ obj/
 .gradle/
 .kotlin/
 build/
+/program/
+/out/

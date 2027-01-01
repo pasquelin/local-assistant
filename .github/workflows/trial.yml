@@ -9,6 +9,7 @@ on:
       - .github/workflows/build.yml
       - .github/workflows/trial.yml
       - Cargo.lock
+      - crates/cli/**
       - crates/models/**
       - scripts/**
 

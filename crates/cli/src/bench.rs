@@ -7,7 +7,7 @@ use local_assistant_core::{
     Approval, ApprovalReply, Event, Host, Language, Question, Stop, values::Values,
 };
 use local_assistant_library::{Library, application};
-use local_assistant_models::computes_on;
+use local_assistant_models::hardware;
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
@@ -134,7 +134,7 @@ pub fn run(
     {
         bail!("unknown set: {unknown}");
     }
-    println!("computes on {}", computes_on()?.join(", "));
+    println!("hardware: {}", hardware()?.join(", "));
     for set in sets
         .iter()
         .filter(|set| names.is_empty() || names.contains(&set.name))

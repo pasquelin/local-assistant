@@ -134,5 +134,5 @@ Try again when a model of less than 1 GB passes the tuning sets.
 
 - These machines have no graphics card. This speed is too slow for daily use: without a card, prefer an online model.
 - The tests of the engine and of all the SDKs pass on both systems.
-- Each release repeats this trial, and is not published if it fails.
+- Each release repeats this trial, and is not published with fewer than 3 right answers out of 4.
 - Still to try: a real Windows computer, and a graphics card with Vulkan on both systems.

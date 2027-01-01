@@ -134,5 +134,5 @@ Refais l'essai quand un modèle de moins de 1 Go réussit les demandes de régla
 
 - Ces machines n'ont pas de carte graphique. Cette vitesse est trop faible pour un usage quotidien : sans carte, préfère un modèle en ligne.
 - Les tests du moteur et de tous les SDK réussissent sur les deux systèmes.
-- Chaque version refait cet essai, et n'est pas publiée s'il échoue.
+- Chaque version refait cet essai, et n'est pas publiée avec moins de 3 réponses justes sur 4.
 - Reste à essayer : un vrai ordinateur Windows, et une carte graphique avec Vulkan sur les deux systèmes.

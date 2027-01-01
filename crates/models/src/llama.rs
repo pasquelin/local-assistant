@@ -4,7 +4,7 @@ use std::{
     num::NonZeroU32,
     path::{Path, PathBuf},
     sync::{
-        Arc, Mutex, OnceLock,
+        Arc, Mutex, MutexGuard, OnceLock, PoisonError,
         mpsc::{self, Receiver, Sender},
     },
     thread::{self, JoinHandle},
@@ -70,8 +70,8 @@ fn backend() -> Result<&'static LlamaBackend, ModelError> {
         .map_err(failure)
 }
 
-/// What computes on this computer: the graphics processors, or else the processor.
-pub fn computes_on() -> Result<Vec<String>, ModelError> {
+/// The graphics cards of this computer, or else its processor.
+pub fn hardware() -> Result<Vec<String>, ModelError> {
     let devices = list_llama_ggml_backend_devices(backend()?);
     let (cards, others): (Vec<_>, Vec<_>) = devices.into_iter().partition(|device| {
         use LlamaBackendDeviceType::{Gpu, IntegratedGpu};
@@ -139,25 +139,33 @@ fn wait<R>(answers: &Receiver<Result<R, ModelError>>) -> Result<R, ModelError> {
     answers.recv().map_err(|_| closed())?
 }
 
-/// Opens a model that must have room for this context.
-fn open(file: &Path, context: impl Fn() -> LlamaContextParams) -> Result<LlamaModel, ModelError> {
-    let load = |layers| {
-        let params = LlamaModelParams::default().with_n_gpu_layers(layers);
-        LlamaModel::load_from_file(backend()?, file, &params)
+/// Opens a model that must have room for this context. Keep the guard until the context exists:
+/// another model that opens at the same time could take its memory on the card.
+fn open(
+    file: &Path,
+    context: impl Fn() -> LlamaContextParams,
+) -> Result<(LlamaModel, Option<MutexGuard<'static, ()>>), ModelError> {
+    static CARD: Mutex<()> = Mutex::new(());
+    let backend = backend()?;
+    let load = |params: LlamaModelParams| {
+        LlamaModel::load_from_file(backend, file, &params)
             .map_err(|error| failure(format!("{} does not open: {error}", file.display())))
     };
-    let model = load(ALL_LAYERS);
+    let on_card = LlamaModelParams::default().with_n_gpu_layers(ALL_LAYERS);
     if !cfg!(feature = "backends") {
-        return model;
+        return Ok((load(on_card)?, None));
     }
-    // The memory of a card can be too small for the model or its context: the processor then computes.
-    let backend = backend()?;
+    let guard = CARD.lock().unwrap_or_else(PoisonError::into_inner);
+    let model = load(on_card);
     let fits = |model: &LlamaModel| model.new_context(backend, context()).is_ok();
     if model.as_ref().is_ok_and(fits) {
-        return model;
+        return Ok((model?, Some(guard)));
     }
     drop(model);
-    load(0)
+    // The memory of the card is too small: only the processor computes. Without layers on the card,
+    // llama.cpp would still reserve memory there.
+    let without_card = LlamaModelParams::default().with_devices(backend, &[]);
+    Ok((load(without_card.map_err(failure)?)?, None))
 }
 
 /// The marks of this model that have one of these attributes.
@@ -237,7 +245,7 @@ impl LlamaTalk {
                     .with_n_ctx(NonZeroU32::new(context))
                     .with_n_batch(BATCH)
             };
-            let mut model = open(&file, params)?;
+            let (mut model, card) = open(&file, params)?;
             let mut lora = lora
                 .map(|lora| {
                     let adapter = model.lora_adapter_init(&lora.path);
@@ -247,6 +255,7 @@ impl LlamaTalk {
                 })
                 .transpose()?;
             let mut context = model.new_context(backend()?, params()).map_err(failure)?;
+            drop(card);
             if let Some((adapter, scale)) = &mut lora {
                 context.lora_adapter_set(adapter, *scale).map_err(failure)?;
             }
@@ -501,8 +510,9 @@ fn pooled_worker(
                 .with_embeddings(true)
                 .with_pooling_type(pooling)
         };
-        let model = open(&file, params)?;
+        let (model, card) = open(&file, params)?;
         let mut context = model.new_context(backend()?, params()).map_err(failure)?;
+        drop(card);
         let format = model.meta_val_str("tokenizer.chat_template.rerank").ok();
         let marks = marks_of(
             &model,
