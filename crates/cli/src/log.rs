@@ -100,7 +100,7 @@ impl Log {
         stop: &Stop,
     ) -> Result<String, AssistantError> {
         let start = Instant::now();
-        let answer = assistant.ask(request, &mut Logged { log: self, host }, stop);
+        let answer = assistant.ask(request, &mut self.host(host), stop);
         let end = match &answer {
             Ok(_) => "done",
             Err(AssistantError::Stopped) => "stopped",
@@ -121,8 +121,15 @@ fn milliseconds(start: Instant) -> u64 {
     u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX)
 }
 
+impl Log {
+    /// The same interface, with the lines of its actions.
+    pub fn host<'a>(&'a self, host: &'a mut dyn Host) -> Logged<'a> {
+        Logged { log: self, host }
+    }
+}
+
 /// The interface, with a line for each action that really ran.
-struct Logged<'a> {
+pub struct Logged<'a> {
     log: &'a Log,
     host: &'a mut dyn Host,
 }

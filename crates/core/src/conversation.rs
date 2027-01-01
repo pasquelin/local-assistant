@@ -6,9 +6,10 @@ use serde_json::{Value, json};
 
 use crate::{
     application::Application,
-    approval::{Approval, ApprovalReply},
+    approval::{Approval, ApprovalLine, ApprovalReply},
     language::Language,
     memory::Memory,
+    outer,
     roles::{
         Call, End, Limits, Meaning, Message, ModelError, OnlineUse, Rank, Reply, Stop, Talk,
         Transcript,
@@ -129,6 +130,8 @@ pub struct Kept {
     pub memory: Memory,
 }
 
+const ASKER_LENGTH: usize = 60;
+
 pub struct Assistant {
     talk: Box<dyn Talk + Send>,
     tools: Toolbox,
@@ -244,6 +247,47 @@ impl Assistant {
     /// Actions close to a text, as the model reads them.
     pub fn search(&mut self, request: &str) -> Result<String, ModelError> {
         self.tools.close_actions(request)
+    }
+
+    /// For the calls of another assistant only: see `outer_call`.
+    #[must_use]
+    pub fn for_another(mut self) -> Self {
+        self.tools.serve_another();
+        self
+    }
+
+    /// A call of another assistant, outside the conversation. Every change shows its card.
+    pub fn outer_call(
+        &mut self,
+        tool: String,
+        given: Values,
+        asker: &str,
+        host: &mut dyn Host,
+    ) -> Result<String, String> {
+        let texts = self.tools.texts();
+        if ![outer::SEARCH, outer::READ, outer::ACT].contains(&tool.as_str()) {
+            return Err(fill(texts.unknown_tool, &[&tool]));
+        }
+        let [label, unknown] = texts.asker;
+        // It says its own name: short and on one line, it cannot look like another part of the card.
+        let words: Vec<_> = asker.split_whitespace().collect();
+        let mut asker: String = words.join(" ").chars().take(ASKER_LENGTH).collect();
+        if asker.is_empty() {
+            asker = unknown.into();
+        }
+        let mut host = outer::Asked {
+            asker: ApprovalLine {
+                label: label.into(),
+                value: asker,
+            },
+            host: &mut Shown(host),
+        };
+        let values = Value::Object(given);
+        match self.tools.run(&Call { tool, values }, &mut host) {
+            Ok(text) => Ok(text),
+            Err(Problem::Nothing(text)) => Err(text.into()),
+            Err(Problem::Failed(text)) => Err(text),
+        }
     }
 
     /// Answers a request. Whatever happens, the next request finds a valid conversation.

@@ -12,7 +12,7 @@ use crate::{
     roles::{Call, ModelError, ToolCard},
     search::{Entry, Search},
     settings::{Consent, Settings},
-    texts::{Texts, fill, texts},
+    texts::{Texts, fill, outer_texts, texts},
     values::{self, Values, check, described, repaired},
 };
 
@@ -103,6 +103,8 @@ impl From<String> for Problem {
 pub struct Toolbox {
     application: Application,
     language: Language,
+    texts: &'static Texts,
+    is_outer: bool,
     shown: usize,
     page_length: usize,
     read: Consent,
@@ -144,6 +146,8 @@ impl Toolbox {
         Self {
             application,
             language,
+            texts: texts(language),
+            is_outer: false,
             shown: settings.search.shown,
             page_length: settings.conversation.tool_answer_length,
             read: settings.approval.read,
@@ -188,7 +192,13 @@ impl Toolbox {
     }
 
     pub const fn texts(&self) -> &'static Texts {
-        texts(self.language)
+        self.texts
+    }
+
+    /// Serves another assistant, from now on.
+    pub const fn serve_another(&mut self) {
+        self.texts = outer_texts(self.language);
+        self.is_outer = true;
     }
 
     pub fn cards(&self) -> Vec<ToolCard> {
@@ -638,7 +648,8 @@ impl Toolbox {
             return Err(fill(texts.never_read, &[&invented]).into());
         }
         let is_repeated = self.done.contains(&asked);
-        if is_repeated && self.told.insert(asked.clone()) {
+        // Another assistant has no request with an end: its card tells it, without a first refusal.
+        if is_repeated && !self.is_outer && self.told.insert(asked.clone()) {
             return Err(Problem::Nothing(texts.already_done));
         }
         let mut next = given.clone();

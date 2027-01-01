@@ -8,6 +8,7 @@ pub mod approval;
 pub mod conversation;
 pub mod language;
 pub mod memory;
+pub mod outer;
 pub mod roles;
 pub mod search;
 pub mod settings;

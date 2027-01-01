@@ -24,6 +24,14 @@ pub struct Settings {
     pub approval: ApprovalSettings,
     pub online: Online,
     pub log: LogSettings,
+    pub mcp: McpSettings,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
+pub struct McpSettings {
+    /// Another assistant of this computer can use the actions of the application.
+    pub serve: bool,
 }
 
 /// A file that tells what occurred on this computer. It never leaves it.

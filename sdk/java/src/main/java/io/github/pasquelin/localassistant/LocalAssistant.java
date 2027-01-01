@@ -49,6 +49,8 @@ public final class LocalAssistant implements AutoCloseable {
     private final AtomicBoolean isClosing = new AtomicBoolean();
     /** Set when the person stops the request. Each request has its own. */
     private volatile StopSignal stop = new StopSignal(this::guard);
+    /** The card that another assistant asks for: a stop of the request does not close it. */
+    private volatile StopSignal outer = new StopSignal(this::guard);
     private volatile String session;
     /** Written by the program before its start: tells why it refuses to start. */
     private StringBuilder reason = new StringBuilder();
@@ -326,6 +328,7 @@ public final class LocalAssistant implements AutoCloseable {
 
     private void closeCard() {
         stop.stop();
+        outer.stop();
     }
 
     /** An error of the interface is told to the application, never to the program. */
@@ -408,7 +411,11 @@ public final class LocalAssistant implements AutoCloseable {
             switch (method) {
                 case "_local-assistant/run" -> thread("action", () -> run(id, params));
                 case "elicitation/create" -> {
-                    var own = stop;
+                    var isOuter = "outer".equals(text(params, "sessionId"));
+                    if (isOuter) {
+                        outer = new StopSignal(this::guard);
+                    }
+                    var own = isOuter ? outer : stop;
                     thread("card", () -> show(id, params, own));
                 }
                 default -> link.send(object("id", id, "error", object("code", -32601, "message", "Method not found")));
@@ -426,6 +433,7 @@ public final class LocalAssistant implements AutoCloseable {
                     host.onEvent(event);
                 }
             }
+            case "_local-assistant/card-closed" -> outer.stop();
             case "_local-assistant/not-kept" -> host.onEvent(new Event.NotKept(text(params, "reason")));
             case "_local-assistant/forgotten" -> host.onEvent(new Event.Forgotten(at(params, "count").getAsInt()));
             case "_local-assistant/online" -> host.onEvent(

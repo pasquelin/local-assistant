@@ -3,13 +3,13 @@ use anyhow::bail;
 use local_assistant_core::{
     Application, Assistant, Meaning, ModelError, Rank, Settings, Talk,
     conversation::{Closed, Models, SharedMeaning},
-    settings::ONLINE,
+    settings::{Consent, ONLINE},
 };
 use local_assistant_models::{
     CachedMeaning, Catalog, LlamaMeaning, LlamaRank, LlamaTalk, LoraFile, ModelCard, Role, Store,
 };
 
-use crate::{config::Config, online};
+use crate::{config::Config, online, room};
 
 /// A model chosen in the settings, with its role.
 pub fn chosen<'a>(catalog: &'a Catalog, id: &str, role: Role) -> anyhow::Result<&'a ModelCard> {
@@ -50,10 +50,13 @@ impl<'a> Chosen<'a> {
             .flatten()
     }
 
-    pub fn missing(&self, store: &Store) -> Vec<&'a ModelCard> {
-        self.all()
+    /// Fails before any download if this computer is too small.
+    pub fn missing(&self, store: &Store) -> anyhow::Result<Vec<&'a ModelCard>> {
+        room::check(self.all())?;
+        Ok(self
+            .all()
             .filter(|model| !store.is_present(model))
-            .collect()
+            .collect())
     }
 }
 
@@ -108,6 +111,17 @@ impl Opened {
             self.talk = Some(talk.inspect_err(|error| config.log.failed("models", error))?);
         }
         self.assemble(config, application)
+    }
+
+    /// The search and the approvals, for another assistant. Every change asks, whatever the settings.
+    pub fn outer(
+        &mut self,
+        config: &Config,
+        application: Application,
+    ) -> anyhow::Result<Assistant> {
+        let mut own = config.clone();
+        own.layered.settings.approval.write = Consent::Ask;
+        Ok(self.assemble(&own, application)?.for_another())
     }
 
     fn assemble(&mut self, config: &Config, application: Application) -> anyhow::Result<Assistant> {
@@ -190,7 +204,13 @@ pub fn switch(
     let mut open = |id: &str| -> anyhow::Result<()> {
         let open = || match id {
             ONLINE => online::open(config, application),
-            _ => open_talk(config, config.catalog.get(id)?),
+            _ => {
+                let model = config.catalog.get(id)?;
+                let mut settings = config.layered.settings.clone();
+                settings.models.conversation = id.to_string();
+                room::check(Chosen::new(&config.catalog, &settings)?.all())?;
+                open_talk(config, model)
+            }
         };
         Ok(assistant.switch(|| open().map_err(|error| ModelError::Other(format!("{error:#}"))))?)
     };

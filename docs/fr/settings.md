@@ -15,6 +15,8 @@ Du plus faible au plus fort :
 
 `local-assistant settings` montre la place du fichier, chaque valeur et son origine.
 
+La variable `LOCAL_ASSISTANT_FOLDER` range tous les fichiers du programme dans un seul dossier : réglages, conversations, journal, et modèles si `models.folder` est absent. Seule la clé d'un service en ligne reste dans le stockage protégé du système.
+
 ```json
 {
   "language": "fr",
@@ -122,6 +124,12 @@ Pour l'employer, mets `models.conversation` à `online`, ou écris `/model onlin
 ```bash
 local-assistant --set online.allowed=true --set models.conversation=online
 ```
+
+## Autres assistants
+
+| Réglage | Défaut | Effet |
+|---|---|---|
+| `mcp.serve` | `false` | Un autre assistant de cet ordinateur peut employer les actions de l'application ouverte : voir [MCP](mcp.md) |
 
 ## Journal
 

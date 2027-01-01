@@ -7,7 +7,7 @@
 [![Status](https://img.shields.io/badge/status-macOS%20first%20version-d97757)](docs/en/decisions.md)
 [![Docs](https://github.com/pasquelin/local-assistant/actions/workflows/docs.yml/badge.svg?branch=main)](https://github.com/pasquelin/local-assistant/actions/workflows/docs.yml)
 [![Rust](https://img.shields.io/badge/engine-Rust-b7410e?logo=rust&logoColor=white)](https://www.rust-lang.org)
-[![MCP](https://img.shields.io/badge/MCP-client-2b2d30)](docs/en/mcp.md)
+[![MCP](https://img.shields.io/badge/MCP-client%20%2B%20server-2b2d30)](docs/en/mcp.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-1e6fbf)](LICENSE)
 
 **English** · **[Français](README.fr.md)**

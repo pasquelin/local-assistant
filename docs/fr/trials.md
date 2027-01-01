@@ -79,3 +79,17 @@ Les modèles restent ouverts entre deux conversations, et les règles et les car
 Une demande française réussit ou échoue d'une mesure à l'autre : « Ajoute deux exemplaires de Persuasion de Jane Austen ».
 
 Pour mesurer de nouveau : `local-assistant bench tuning-fr --details`.
+
+## 5. Deux applications en même temps
+
+Mesuré sur un Mac à puce M2 Max avec 96 Go, avec les modèles par défaut et une conversation de 16 384 jetons. Chaque assistant a répondu à une demande, puis les deux ont répondu en même temps.
+
+| Assistants ouverts | Mémoire propre | Fichiers des modèles en mémoire | Total |
+|---|---|---|---|
+| Un | 0,9 Go | 3,0 Go | 3,9 Go |
+| Deux | 1,9 Go | 3,0 Go, partagés | 4,9 Go |
+
+- Le système ouvre chaque fichier une seule fois pour les deux programmes. Une deuxième application avec les mêmes modèles coûte 1 Go, pas 3,9 Go.
+- Deux applications avec des modèles différents ne les partagent pas : compte chaque fichier.
+- Toute la mémoire revient quand le programme se ferme. Une application peut fermer son assistant quand personne ne s'en sert.
+- Le partage est mesuré sur macOS seulement.

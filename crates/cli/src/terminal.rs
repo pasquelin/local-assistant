@@ -103,7 +103,7 @@ fn tools(config: &Config, file: Option<&Path>) -> anyhow::Result<(Application, T
 }
 
 pub fn talk(config: &Config, options: TalkOptions) -> anyhow::Result<()> {
-    let missing = Chosen::new(&config.catalog, &config.layered.settings)?.missing(&config.store);
+    let missing = Chosen::new(&config.catalog, &config.layered.settings)?.missing(&config.store)?;
     if !missing.is_empty() {
         let sizes: Vec<_> = missing.iter().map(|model| described(model)).collect();
         bail!(
@@ -458,7 +458,7 @@ pub fn models(config: &Config, action: Option<ModelAction>) -> anyhow::Result<()
         }
         Some(ModelAction::Download { models }) => {
             let models: Vec<_> = if models.is_empty() {
-                chosen.missing(&config.store)
+                chosen.missing(&config.store)?
             } else {
                 models
                     .iter()
@@ -532,6 +532,8 @@ pub fn mcp(config: &Config, action: Option<McpAction>) -> anyhow::Result<()> {
             let own = file.get_or_insert_with(|| json!({}));
             own["mcpServers"][name] = serde_json::to_value(server)?;
         }
+        // Served apart, without a terminal.
+        Some(McpAction::Connect { .. }) => return Ok(()),
         Some(McpAction::Remove { name }) => {
             file.as_mut()
                 .and_then(|file| {

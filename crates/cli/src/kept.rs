@@ -139,7 +139,7 @@ fn existing(file: &Path) -> anyhow::Result<Option<File>> {
 }
 
 /// Writes beside, then takes the place: a stop in the middle keeps the former file.
-fn write(file: &Path, content: &[u8]) -> io::Result<()> {
+pub fn write(file: &Path, content: &[u8]) -> io::Result<()> {
     let beside = file.with_extension("new");
     let mut folder = fs::DirBuilder::new();
     folder.recursive(true);

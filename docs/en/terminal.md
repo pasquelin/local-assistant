@@ -28,6 +28,7 @@ Without another choice, it opens the example library: *Extend the loan of Dune f
 | `local-assistant models` | Shows the models; `download` and `remove` change them |
 | `local-assistant search "my request"` | Shows the actions found, best first |
 | `local-assistant mcp` | Checks the MCP servers; `add` and `remove` change them |
+| `local-assistant mcp connect NAME` | Started by another assistant, to use the open application NAME: see [MCP](mcp.md) |
 | `local-assistant settings` | Shows the settings and where they come from |
 | `local-assistant bench` | Measures quality and speed on the example library |
 | `local-assistant acp` | Serves an application, with the [protocol](protocol.md) |

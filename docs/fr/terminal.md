@@ -28,6 +28,7 @@ Sans autre choix, il ouvre la bibliothèque d'exemple : *Prolonge de 10 jours le
 | `local-assistant models` | Montre les modèles ; `download` et `remove` les changent |
 | `local-assistant search "ma demande"` | Montre les actions trouvées, la meilleure d'abord |
 | `local-assistant mcp` | Contrôle les serveurs MCP ; `add` et `remove` les changent |
+| `local-assistant mcp connect NOM` | Lancé par un autre assistant, pour employer l'application ouverte NOM : voir [MCP](mcp.md) |
 | `local-assistant settings` | Montre les réglages et leur origine |
 | `local-assistant bench` | Mesure la qualité et la vitesse sur la bibliothèque d'exemple |
 | `local-assistant acp` | Sert une application, avec le [protocole](protocol.md) |

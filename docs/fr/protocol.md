@@ -219,9 +219,10 @@ Avec le réglage `conversation.keep`, le moteur garde chaque conversation sur ce
 | `session/delete` | Vers le moteur | Standard. Ferme la conversation si elle est ouverte |
 | `session/prompt`, `session/cancel` | Vers le moteur | Standard |
 | `session/set_config_option` | Vers le moteur | Option `model` : identifiant d'un modèle de conversation |
-| `_local-assistant/run` | Vers l'application | `sessionId`, `action`, `values`. Réponse : `text`, `isError` |
+| `_local-assistant/run` | Vers l'application | `sessionId` (`outer` pour [un autre assistant](mcp.md)), `action`, `values`. Réponse : `text`, `isError` |
 | `elicitation/create` | Vers l'application | Carte ou formulaire de questions. La carte entière est dans `_meta["local-assistant/approval"]`, les questions dans `_meta["local-assistant/questions"]` |
 | `session/request_permission` | Vers l'application | Accord simple, si l'application n'a annoncé aucun formulaire |
+| `_local-assistant/card-closed` | Vers l'application | Un autre assistant n'attend plus sa carte : ferme-la. Les cartes d'un autre assistant ont la session `outer`, et `session/cancel` ne les ferme pas |
 | `_local-assistant/not-kept` | Vers l'application | `reason` : la dernière réponse n'est pas dans le fichier de la conversation |
 | `_local-assistant/forgotten` | Vers l'application | `count` : messages retirés car la mémoire était pleine |
 | `_local-assistant/models/list` | Vers le moteur | Réponse : `models`, avec `isPresent` et `isChosen` |

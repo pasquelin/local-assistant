@@ -29,6 +29,7 @@ use tokio::{
 use link::{Link, lock};
 pub use types::*;
 
+const OUTER: &str = "outer";
 const APPROVAL: &str = "local-assistant/approval";
 const QUESTIONS: &str = "local-assistant/questions";
 /// Time given to the program to free its memory before it is killed.
@@ -108,12 +109,18 @@ struct Shared<H> {
     link: Link,
     /// True when the person stopped the request. Each request has its own.
     stopped: Mutex<watch::Sender<bool>>,
+    /// The card that another assistant asks for: a stop of the request does not close it.
+    outer: Mutex<watch::Sender<bool>>,
     session: Mutex<Option<String>>,
     /// True until the program has really finished the request, even if nobody waits for it.
     is_busy: AtomicBool,
 }
 
 impl<H> Shared<H> {
+    fn close_outer_card(&self) {
+        lock(&self.outer).send_replace(true);
+    }
+
     /// Closes the card of the request in progress.
     fn close_card(&self) {
         lock(&self.stopped).send_replace(true);
@@ -170,6 +177,7 @@ impl<H: Host> LocalAssistant<H> {
             host,
             link: Link::new(input),
             stopped: Mutex::new(watch::Sender::new(false)),
+            outer: Mutex::new(watch::Sender::new(false)),
             session: Mutex::default(),
             is_busy: AtomicBool::new(false),
         });
@@ -354,6 +362,7 @@ impl<H: Host> LocalAssistant<H> {
         // First the link: a card closed by the end sends nothing.
         self.shared.link.cut();
         self.shared.close_card();
+        self.shared.close_outer_card();
         let child = self.child.clone();
         // In its own task: `close` can be called from the card that it closes.
         let ending = tokio::spawn(async move {
@@ -393,6 +402,7 @@ impl<H: Host> Drop for LocalAssistant<H> {
         // First the link: a card closed by the end sends nothing.
         self.shared.link.cut();
         self.shared.close_card();
+        self.shared.close_outer_card();
     }
 }
 
@@ -450,10 +460,17 @@ async fn read<H: Host>(shared: Arc<Shared<H>>, output: ChildStdout) {
                 tokio::spawn(run(shared.clone(), id, params));
             }
             (Some("elicitation/create"), Some(id)) => {
-                let stopped = lock(&shared.stopped).subscribe();
+                let stopped = if params["sessionId"] == OUTER {
+                    let (own, stopped) = watch::channel(false);
+                    *lock(&shared.outer) = own;
+                    stopped
+                } else {
+                    lock(&shared.stopped).subscribe()
+                };
                 tokio::spawn(show(shared.clone(), id, params, stopped));
             }
             (Some(_), Some(id)) => shared.link.refuse(id, -32601, "Method not found"),
+            (Some("_local-assistant/card-closed"), None) => shared.close_outer_card(),
             (Some(method), None) => {
                 // A panic of the interface must not end the reading.
                 let told = AssertUnwindSafe(|| tell(&shared.host, method, params));
@@ -466,6 +483,7 @@ async fn read<H: Host>(shared: Arc<Shared<H>>, output: ChildStdout) {
     }
     shared.link.cut();
     shared.close_card();
+    shared.close_outer_card();
 }
 
 async fn run<H: Host>(shared: Arc<Shared<H>>, id: Value, mut params: Value) {
