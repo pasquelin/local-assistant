@@ -55,6 +55,9 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      # A file of llama.cpp has a path longer than the default limit of Windows.
+      - if: runner.os == 'Windows'
+        run: git config --global core.longpaths true
       - run: cargo build --locked -p local-assistant-replay
       - run: cargo test --locked -p local-assistant-replay -p local-assistant-sdk
       - uses: actions/setup-node@v7

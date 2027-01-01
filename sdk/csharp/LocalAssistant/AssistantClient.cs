@@ -339,7 +339,15 @@ public sealed class AssistantClient : IAsyncDisposable
             }
         }
 
-        await Task.WhenAny(Task.WhenAll(_reading, _errors), Task.Delay(LastTime)).ConfigureAwait(false);
+        try
+        {
+            await Task.WhenAll(_reading, _errors).WaitAsync(LastTime).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            // A program that it started keeps its outputs open.
+        }
+
         _process.Dispose();
     }
 
