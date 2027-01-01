@@ -489,6 +489,9 @@ impl Service {
         };
         // Refused before the conversation in progress ends.
         read()?;
+        let chosen = Chosen::new(&self.config.catalog, &self.config.layered.settings);
+        let room = chosen.and_then(|chosen| chosen.missing(&self.config.store));
+        room.map_err(|error| refused(format!("{error:#}")))?;
         let mut missing = self.models()?.models;
         missing.retain(|model| model.is_chosen && !model.is_present && model.online.is_none());
         if !missing.is_empty() {

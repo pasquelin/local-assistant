@@ -27,6 +27,8 @@
 | Conversation after closing | Erased by default, can be set |
 | Order of the systems | macOS on Apple silicon, then Windows, then Linux |
 | Training | In a separate repository, linked to this one |
+| Two applications at the same time | Each opens its models. The system shares the files of the models: see the [trial](trials.md#5-two-applications-at-the-same-time) |
+| Computer too small for the models | A message before the download, with the memory needed |
 | LoRA and documents (RAG) | The engine loads them; each application keeps its own |
 
 ## Open
@@ -41,6 +43,5 @@ Each line gives a recommendation. None is accepted yet.
 
 The first trials succeeded: see [trials](trials.md). These risks remain:
 
-1. Memory used when two applications each open their assistant.
-2. Quality and speed of a small model in a page, with WebAssembly or WebGPU.
-3. The program on Windows and Linux.
+1. Quality and speed of a small model in a page, with WebAssembly or WebGPU.
+2. The program on Windows and Linux.

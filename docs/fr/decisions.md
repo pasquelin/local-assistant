@@ -27,6 +27,8 @@
 | Conversation après la fermeture | Effacée par défaut, réglable |
 | Ordre des systèmes | macOS sur puce Apple, puis Windows, puis Linux |
 | Entraînement | Dans un dépôt séparé, lié à celui-ci |
+| Deux applications en même temps | Chacune ouvre ses modèles. Le système partage les fichiers des modèles : voir l'[essai](trials.md#5-deux-applications-en-même-temps) |
+| Ordinateur trop petit pour les modèles | Un message avant le téléchargement, avec la mémoire nécessaire |
 | LoRA et documents (RAG) | Le moteur les charge ; chaque application garde les siens |
 
 ## Ouvertes
@@ -41,6 +43,5 @@ Chaque ligne donne une recommandation. Aucune n'est encore acceptée.
 
 Les premiers essais ont réussi : voir les [essais techniques](trials.md). Ces risques restent :
 
-1. La mémoire employée quand deux applications ouvrent chacune leur assistant.
-2. La qualité et la vitesse d'un petit modèle dans une page, avec WebAssembly ou WebGPU.
-3. Le programme sur Windows et Linux.
+1. La qualité et la vitesse d'un petit modèle dans une page, avec WebAssembly ou WebGPU.
+2. Le programme sur Windows et Linux.

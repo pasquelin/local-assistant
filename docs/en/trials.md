@@ -79,3 +79,17 @@ The models stay open between two conversations, and the rules and the known card
 One French request passes or fails from one measurement to the next: "Ajoute deux exemplaires de Persuasion de Jane Austen".
 
 To measure again: `local-assistant bench tuning-en --details`.
+
+## 5. Two applications at the same time
+
+Measured on a Mac with an M2 Max chip and 96 GB, with the default models and a conversation of 16,384 tokens. Each assistant answered a request, then both answered at the same time.
+
+| Open assistants | Memory of their own | Files of the models in memory | Total |
+|---|---|---|---|
+| One | 0.9 GB | 3.0 GB | 3.9 GB |
+| Two | 1.9 GB | 3.0 GB, shared | 4.9 GB |
+
+- The system opens each file once for both programs. A second application with the same models costs 1 GB, not 3.9 GB.
+- Two applications with different models do not share them: count each file.
+- All the memory comes back when the program closes. An application can close its assistant when nobody uses it.
+- The sharing was measured on macOS only.

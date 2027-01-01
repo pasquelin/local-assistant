@@ -11,6 +11,7 @@ mod mcp;
 mod menu;
 mod online;
 mod outer;
+mod room;
 mod terminal;
 
 use std::{path::PathBuf, time::Duration};

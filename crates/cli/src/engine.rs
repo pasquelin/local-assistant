@@ -9,7 +9,7 @@ use local_assistant_models::{
     CachedMeaning, Catalog, LlamaMeaning, LlamaRank, LlamaTalk, LoraFile, ModelCard, Role, Store,
 };
 
-use crate::{config::Config, online};
+use crate::{config::Config, online, room};
 
 /// A model chosen in the settings, with its role.
 pub fn chosen<'a>(catalog: &'a Catalog, id: &str, role: Role) -> anyhow::Result<&'a ModelCard> {
@@ -50,10 +50,13 @@ impl<'a> Chosen<'a> {
             .flatten()
     }
 
-    pub fn missing(&self, store: &Store) -> Vec<&'a ModelCard> {
-        self.all()
+    /// Fails before any download if this computer is too small.
+    pub fn missing(&self, store: &Store) -> anyhow::Result<Vec<&'a ModelCard>> {
+        room::check(self.all())?;
+        Ok(self
+            .all()
             .filter(|model| !store.is_present(model))
-            .collect()
+            .collect())
     }
 }
 
@@ -201,7 +204,11 @@ pub fn switch(
     let mut open = |id: &str| -> anyhow::Result<()> {
         let open = || match id {
             ONLINE => online::open(config, application),
-            _ => open_talk(config, config.catalog.get(id)?),
+            _ => {
+                let model = config.catalog.get(id)?;
+                room::check(std::iter::once(model))?;
+                open_talk(config, model)
+            }
         };
         Ok(assistant.switch(|| open().map_err(|error| ModelError::Other(format!("{error:#}"))))?)
     };
