@@ -41,7 +41,7 @@ Une page ne peut pas lancer un programme. Trois voies existent :
 | Service sur un serveur | Rien à installer | Les données quittent l'ordinateur ; coût du serveur |
 | WebAssembly ou WebGPU dans la page | Local, rien à installer | Petits modèles, premier téléchargement lourd, dépend du navigateur |
 
-Le service sur l'ordinateur doit exiger un jeton et refuser les pages inconnues. Sinon, tout site visité pourrait commander l'assistant. Voir la [sécurité](security.md#service-local).
+La première voie existe : voir [le protocole](protocol.md#avec-une-page-web). Le service exige un jeton et refuse les pages inconnues. Sinon, tout site visité pourrait commander l'assistant. Voir la [sécurité](security.md#service-local).
 
 WebAssembly est une autre façon de faire tourner les modèles, pas un autre assistant. Pour garder cette voie ouverte, la conversation, la recherche et les accords ne doivent pas dépendre de l'ordinateur (fichiers, programmes, réseau). Seule la partie des modèles change.
 

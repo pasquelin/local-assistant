@@ -245,7 +245,7 @@ fn command(
 }
 
 /// Shows what leaves the computer, and asks the person. The answer is kept for this application.
-fn agreed(config: &Config, application: &str) -> anyhow::Result<bool> {
+pub fn agreed(config: &Config, application: &str) -> anyhow::Result<bool> {
     if online::is_accepted(config, application)? {
         return Ok(true);
     }

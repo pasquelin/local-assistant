@@ -12,6 +12,7 @@ agent-client-protocol = { version = "5.10", features = ["stdio"] }
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
 directories = "6"
+futures-util = { version = "0.3.34", default-features = false, features = ["sink"] }
 inquire = "0.9"
 jiff = { version = "1", features = ["serde"] }
 keyring = "4"
@@ -40,6 +41,8 @@ tokio = { version = "1", features = [
   "signal",
   "time",
 ] }
+tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["handshake"] }
+url = "2.5.9"
 uuid = { version = "1", features = ["v4"] }
 
 [dev-dependencies]

@@ -79,6 +79,27 @@ await assistant.close()
 
 `stop()` stops the request and closes its card. `useModel(id)` changes the model and keeps the conversation.
 
+## With a web page
+
+A page cannot start a program. The person starts a service for it, then opens the link that it gives:
+
+```bash
+local-assistant page https://library.example/
+```
+
+The page uses the same SDK, by its other entry. A complete page is in [`examples/page`](../../examples/page).
+
+```ts
+import { LocalAssistant, NotLinked } from 'local-assistant/page'
+
+const assistant = await LocalAssistant.connect({ application, run, approve, ask, onEvent })
+```
+
+- `connect` throws `NotLinked` if the service does not answer: tell the person to start it, and to open its link.
+- The link stays valid for the tab until the service stops. A page loaded again finds the assistant.
+- The rest is the same as above, except what a page [cannot do](security.md#local-service). Settings go in the command: `local-assistant --set language=fr page ADDRESS`.
+- The browser can ask the person before a site reaches the computer. Tried with Chromium on a page of the same computer; other browsers and an `https` page are not tried.
+
 ## With Rust and Tauri
 
 The SDK is in [`sdk/rust`](../../sdk/rust). It needs Tokio. A complete application is in [`examples/rust`](../../examples/rust).

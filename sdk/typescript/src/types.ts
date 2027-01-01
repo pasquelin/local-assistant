@@ -92,9 +92,7 @@ export type McpServer =
   | { name: string; command: string; args?: string[]; env?: { [name: string]: string } }
   | { name: string; url: string; headers?: { [name: string]: string } }
 
-export type Options = {
-  /** Path of the `local-assistant` program. */
-  program: string
+export type CommonOptions = {
   application: Application
   /** Executes an action with the rights of the person. An exception is told to the assistant. */
   run: (action: string, values: Values) => Promise<Json> | Json
@@ -106,7 +104,18 @@ export type Options = {
   /** Receives the exception of a card or a question. The answer is then no. */
   onError?: (error: unknown) => void
   onProgress?: (progress: Progress) => void
+}
+
+export type Options = CommonOptions & {
+  /** Path of the `local-assistant` program. */
+  program: string
   /** Settings of the application. `locked` prevents the person from changing some. */
   settings?: { [name: string]: unknown }
   mcpServers?: McpServer[]
+}
+
+/** A page gives no setting and no MCP server: the person who starts the service chooses. */
+export type PageOptions = CommonOptions & {
+  /** `PORT.TOKEN`. By default, the link that the person opened. */
+  link?: string
 }

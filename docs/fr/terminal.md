@@ -31,6 +31,7 @@ Sans autre choix, il ouvre la bibliothèque d'exemple : *Prolonge de 10 jours le
 | `local-assistant mcp connect NOM` | Lancé par un autre assistant, pour employer l'application ouverte NOM : voir [MCP](mcp.md) |
 | `local-assistant settings` | Montre les réglages et leur origine |
 | `local-assistant bench` | Mesure la qualité et la vitesse sur la bibliothèque d'exemple |
+| `local-assistant page ADRESSE` | Permet à une page web d'employer l'assistant : voir [le protocole](protocol.md#avec-une-page-web) |
 | `local-assistant acp` | Sert une application, avec le [protocole](protocol.md) |
 
 - `--application fichier.json` donne le nom, le but, le vocabulaire et les documents d'une application. Ses serveurs MCP exécutent les actions.

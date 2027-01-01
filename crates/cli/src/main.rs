@@ -11,6 +11,7 @@ mod mcp;
 mod menu;
 mod online;
 mod outer;
+mod page;
 mod room;
 mod terminal;
 
@@ -38,6 +39,15 @@ struct Common {
     /// Changes one setting: models.conversation=qwen3.5-4b
     #[arg(long, value_name = "NAME=VALUE")]
     set: Vec<String>,
+}
+
+impl Common {
+    /// The same options, for another start of the program.
+    fn again(self) -> Vec<String> {
+        let settings = self.settings.map(|own| format!("--settings={own}"));
+        let set = self.set.into_iter().map(|own| format!("--set={own}"));
+        settings.into_iter().chain(set).collect()
+    }
 }
 
 #[derive(Args)]
@@ -98,7 +108,19 @@ enum Action {
         details: bool,
     },
     /// Serves an application on the standard input and output (Agent Client Protocol)
-    Acp,
+    Acp {
+        /// Web page that uses the program, through `page`
+        #[arg(long, hide = true)]
+        page: Option<String>,
+    },
+    /// Lets one web page use the assistant of this computer
+    Page {
+        /// Address of the page
+        address: String,
+        /// Port of the service. By default, a free one
+        #[arg(long, default_value_t = 0)]
+        port: u16,
+    },
 }
 
 #[derive(Subcommand)]
@@ -161,9 +183,12 @@ fn main() -> anyhow::Result<()> {
 
 async fn run() -> anyhow::Result<()> {
     let command = Command::parse();
-    let config =
-        config::Config::read(&command.common, matches!(command.action, Some(Action::Acp)))?;
-    if matches!(command.action, None | Some(Action::Acp)) {
+    let is_served = matches!(
+        command.action,
+        Some(Action::Acp { .. } | Action::Page { .. })
+    );
+    let mut config = config::Config::read(&command.common, is_served)?;
+    if matches!(command.action, None | Some(Action::Acp { .. })) {
         if let Some(warning) = config.log.warning() {
             eprintln!("{warning}");
         }
@@ -172,7 +197,15 @@ async fn run() -> anyhow::Result<()> {
         config.log.write("start", details, || Value::Null);
     }
     match command.action {
-        Some(Action::Acp) => acp::serve(config).await,
+        Some(Action::Acp { page }) => {
+            if let Some(page) = page {
+                config.serve_page(page);
+            }
+            acp::serve(config).await
+        }
+        Some(Action::Page { address, port }) => {
+            page::serve(config, &address, port, command.common.again()).await
+        }
         Some(Action::Mcp {
             action: Some(McpAction::Connect { application }),
         }) => outer::connect(&config, application).await,
@@ -190,7 +223,7 @@ async fn run() -> anyhow::Result<()> {
                 Some(Action::Online { action }) => terminal::online(&config, action),
                 Some(Action::Settings) => terminal::settings(&config),
                 Some(Action::Bench { sets, details }) => bench::run(&config, &sets, details),
-                Some(Action::Acp) => Ok(()),
+                Some(Action::Acp { .. } | Action::Page { .. }) => Ok(()),
             })
             .await?
         }

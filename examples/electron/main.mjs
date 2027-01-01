@@ -5,6 +5,8 @@ import path from 'node:path'
 import { BrowserWindow, app, ipcMain } from 'electron'
 import { LocalAssistant, MissingModels } from 'local-assistant'
 
+import { library } from '../library/actions.mjs'
+
 const here = import.meta.dirname
 const program = process.env.LOCAL_ASSISTANT ?? path.join(here, '../../target/release/local-assistant')
 const readJson = async file => JSON.parse(await readFile(path.join(here, '../library', file), 'utf8'))
@@ -12,33 +14,7 @@ const readJson = async file => JSON.parse(await readFile(path.join(here, '../lib
 const start = async () => {
   const data = await readJson('data.json')
   const whole = await readJson('application.json')
-  // Four actions are enough for an example. The Rust example of the repository executes all of them.
-  const find = (list, id) => {
-    const found = data[list].find(record => record.id === id)
-    if (!found) throw new Error(`${id} does not exist`)
-    return found
-  }
-  const has = (text, query = '') => text.toLowerCase().includes(query.toLowerCase())
-  const actions = {
-    list_books: ({ query }) => data.books.filter(book => has(`${book.title} ${book.author}`, query)),
-    list_members: ({ query }) => data.members.filter(member => has(member.name, query)),
-    list_loans: ({ memberId, bookId, late }) =>
-      data.loans
-        .filter(loan => !memberId || loan.memberId === memberId)
-        .filter(loan => !bookId || loan.bookId === bookId)
-        .filter(loan => !late || loan.daysLeft < 0)
-        .map(loan => ({
-          ...loan,
-          book: find('books', loan.bookId).title,
-          member: find('members', loan.memberId).name,
-        })),
-    extend_loan: ({ loanId, days }) => {
-      const loan = find('loans', loanId)
-      loan.daysLeft += days
-      return loan
-    },
-  }
-  const application = { ...whole, actions: whole.actions.filter(({ id }) => id in actions) }
+  const { application, actions } = library(data, whole)
 
   const window = new BrowserWindow({
     width: 520,

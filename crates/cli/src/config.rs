@@ -31,6 +31,8 @@ pub struct Config {
     pub log: Log,
     /// Applications open now, that other assistants can use.
     pub doors: PathBuf,
+    /// Address of the web page that gives the actions.
+    pub page: Option<String>,
 }
 
 /// Content of a JSON file, or `None` if it does not exist.
@@ -85,6 +87,11 @@ impl Folders {
 }
 
 impl Config {
+    /// Who has the conversations, the agreements and the files. A page can give any name: its address counts.
+    pub fn owner<'a>(&'a self, application: &'a str) -> &'a str {
+        self.page.as_deref().unwrap_or(application)
+    }
+
     /// `is_served`: an application speaks to the program, even if it gives no settings.
     pub fn read(common: &Common, is_served: bool) -> anyhow::Result<Self> {
         let folders = Folders::find()?;
@@ -130,7 +137,15 @@ impl Config {
             log: Log::new(&folders.data, layered.settings.log),
             settings_file,
             layered,
+            page: None,
         })
+    }
+
+    /// The page of this address gives the actions. Another assistant could take them for those of
+    /// an installed application: it does not receive them.
+    pub fn serve_page(&mut self, origin: String) {
+        self.layered.settings.mcp.serve = false;
+        self.page = Some(origin);
     }
 
     pub fn language(&self) -> Language {

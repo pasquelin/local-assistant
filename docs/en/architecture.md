@@ -2,7 +2,7 @@
 
 **English** · [Français](../fr/architecture.md)
 
-The web page is planned; the rest exists. The code is in `crates`: `core` (conversation, search, approvals, without any file or network), `models` (files, llama.cpp, online services), `cli` (terminal, ACP, MCP client and server). The SDKs are in `sdk`. Open points are in [decisions](decisions.md).
+The code is in `crates`: `core` (conversation, search, approvals, without any file or network), `models` (files, llama.cpp, online services), `cli` (terminal, ACP, MCP client and server). The SDKs are in `sdk`. Open points are in [decisions](decisions.md).
 
 ## Overview
 

@@ -31,6 +31,7 @@ Without another choice, it opens the example library: *Extend the loan of Dune f
 | `local-assistant mcp connect NAME` | Started by another assistant, to use the open application NAME: see [MCP](mcp.md) |
 | `local-assistant settings` | Shows the settings and where they come from |
 | `local-assistant bench` | Measures quality and speed on the example library |
+| `local-assistant page ADDRESS` | Lets one web page use the assistant: see [the protocol](protocol.md#with-a-web-page) |
 | `local-assistant acp` | Serves an application, with the [protocol](protocol.md) |
 
 - `--application file.json` gives the name, purpose, vocabulary and documents of an application. Its MCP servers execute the actions.

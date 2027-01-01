@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "main": "main.mjs",
-  "scripts": { "start": "electron .", "test": "electron test/window.mjs" },
+  "scripts": { "start": "electron .", "test": "electron test/window.mjs", "test:page": "electron ../page/test/page.mjs" },
   "dependencies": { "local-assistant": "file:../../sdk/typescript" },
   "devDependencies": { "electron": "^45.0.0" }
 }

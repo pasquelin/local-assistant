@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <title>Little Library</title>
+  <link rel="stylesheet" href="/examples/electron/page.css" />
+  <main id="messages" aria-live="polite"></main>
+  <form id="card" hidden></form>
+  <form id="request">
+    <input name="text" aria-label="Request" placeholder="Extend the loan of Dune by 10 days" autocomplete="off" />
+    <button>Send</button>
+    <button type="button" id="stop" hidden>Stop</button>
+  </form>
+  <script type="importmap">
+    {
+      "imports": {
+        "local-assistant/page": "/sdk/typescript/dist/page.js",
+        "@agentclientprotocol/sdk": "/sdk/typescript/node_modules/@agentclientprotocol/sdk/dist/v1/stable/acp.js",
+        "zod/v4": "/sdk/typescript/node_modules/zod/v4/index.js"
+      }
+    }
+  </script>
+  <script type="module" src="/examples/page/assistant.js"></script>
+</html>
