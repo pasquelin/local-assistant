@@ -1676,6 +1676,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "local-assistant-example-rust"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "local-assistant-library",
+ "local-assistant-sdk",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "local-assistant-library"
 version = "0.1.0"
 dependencies = [
@@ -1697,6 +1708,25 @@ dependencies = [
  "tempfile",
  "thiserror",
  "ureq",
+]
+
+[[package]]
+name = "local-assistant-replay"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "local-assistant-sdk"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "tokio",
 ]
 
 [[package]]

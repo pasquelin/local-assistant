@@ -20,8 +20,10 @@ The first version runs on macOS with Apple silicon. Trials on Windows and Linux 
 node scripts/check-docs.mjs
 cargo fmt --check
 cargo clippy --workspace --all-targets -- -D warnings
+cargo build --workspace
 cargo test --workspace
 (cd sdk/typescript && npm ci && npm run build && npm test)
+(cd sdk/python && python3 -m unittest discover -s tests -t .)
 ```
 
 The measurement needs the models: `cargo run --release -- bench tuning-en tuning-fr`.

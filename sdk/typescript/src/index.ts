@@ -25,6 +25,8 @@ const QUESTIONS = 'local-assistant/questions'
 const PROBLEMS = 'local-assistant/problems'
 /** Time given to the program to free its memory before it is killed. */
 const CLOSE_TIME = 3_000
+/** Time given to read its last words. */
+const LAST_TIME = 1_000
 
 /** The models chosen in the settings are not on this computer: ask the person, then download. */
 export class MissingModels extends Error {
@@ -40,6 +42,14 @@ const isObject = (value: unknown): value is { [name: string]: unknown } =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
 const parsed = <T>(params: unknown): T => params as T
+
+/** The kit says only "Invalid params": the reason of the program is in the data. */
+const explained = <T>(answer: Promise<T>): Promise<T> =>
+  answer.catch((error: unknown) => {
+    throw error instanceof RequestError && typeof error.data === 'string'
+      ? new Error(error.data, { cause: error })
+      : error
+  })
 
 const serverOf = (server: McpServer): ServerMessage => {
   const pairs = (values: { [name: string]: string } = {}) =>
@@ -68,7 +78,13 @@ export class LocalAssistant {
   /** Starts the program. The models open later, with `open`. */
   static async start(options: Options): Promise<LocalAssistant> {
     const settings = options.settings ? ['--settings', JSON.stringify(options.settings)] : []
-    const child = spawn(options.program, [...settings, 'acp'], { stdio: ['pipe', 'pipe', 'inherit'] })
+    const child = spawn(options.program, [...settings, 'acp'], { stdio: ['pipe', 'pipe', 'pipe'] })
+    // The text written before the start tells why the program refuses to start.
+    let reason: string | null = ''
+    child.stderr.setEncoding('utf8').on('data', (text: string) => {
+      process.stderr.write(text)
+      if (reason !== null) reason += text
+    })
     // Resolves on start, rejects if the program does not exist.
     await once(child, 'spawn')
     // The error of a link cut on close: `closed` already tells it.
@@ -81,13 +97,15 @@ export class LocalAssistant {
       )
       .onNotification(methods.client.session.update, ({ params }) => assistant.#tell(params.update))
       .onNotification('_local-assistant/models/progress', parsed<Progress>, ({ params }) =>
-        options.onProgress?.(params),
+        assistant.#told(() => options.onProgress?.(params)),
       )
       .onNotification('_local-assistant/forgotten', parsed<{ count: number }>, ({ params }) =>
-        options.onEvent?.({ type: 'forgotten', count: params.count }),
+        assistant.#told(() => options.onEvent?.({ type: 'forgotten', count: params.count })),
       )
       .connect(ndJsonStream(Writable.toWeb(child.stdin), Readable.toWeb(child.stdout)))
     assistant = new LocalAssistant(options, child, link)
+    // A program that stopped cannot receive the answer of a card.
+    child.once('exit', () => assistant.#turn.abort())
     try {
       await link.agent.request(methods.agent.initialize, {
         protocolVersion: PROTOCOL_VERSION,
@@ -95,8 +113,12 @@ export class LocalAssistant {
       })
     } catch (error) {
       await assistant.close()
-      throw error
+      // A program that it started can keep this output open.
+      const late = AbortSignal.timeout(LAST_TIME)
+      if (!child.stderr.readableEnded) await once(child.stderr, 'end', { signal: late }).catch(() => {})
+      throw reason.trim() ? new Error(reason.trim(), { cause: error }) : error
     }
+    reason = null
     return assistant
   }
 
@@ -106,12 +128,16 @@ export class LocalAssistant {
    */
   async open(): Promise<string[]> {
     const { application, mcpServers = [] } = this.#options
+    // The program stops the former request: its card must not stay.
+    this.#turn.abort()
     try {
-      this.#session = await this.#link.agent.request(methods.agent.session.new, {
-        cwd: process.cwd(),
-        mcpServers: mcpServers.map(serverOf),
-        _meta: { [APPLICATION]: application },
-      })
+      this.#session = await explained(
+        this.#link.agent.request(methods.agent.session.new, {
+          cwd: process.cwd(),
+          mcpServers: mcpServers.map(serverOf),
+          _meta: { [APPLICATION]: application },
+        }),
+      )
       const problems = this.#session._meta?.[PROBLEMS]
       return Array.isArray(problems) ? problems.map(String) : []
     } catch (error) {
@@ -129,10 +155,12 @@ export class LocalAssistant {
     this.#isBusy = true
     this.#turn = new AbortController()
     try {
-      const { stopReason } = await this.#link.agent.request(methods.agent.session.prompt, {
-        sessionId,
-        prompt: [{ type: 'text', text: request }],
-      })
+      const { stopReason } = await explained(
+        this.#link.agent.request(methods.agent.session.prompt, {
+          sessionId,
+          prompt: [{ type: 'text', text: request }],
+        }),
+      )
       if (stopReason === 'cancelled') return 'stopped'
       return stopReason === 'end_turn' ? 'done' : 'tooLong'
     } finally {
@@ -144,17 +172,19 @@ export class LocalAssistant {
   async stop(): Promise<void> {
     this.#turn.abort()
     if (this.#session) {
-      await this.#link.agent.notify(methods.agent.session.cancel, { sessionId: this.#session.sessionId })
+      await this.#notify(methods.agent.session.cancel, { sessionId: this.#session.sessionId })
     }
   }
 
   /** Changes the conversation model, and keeps the conversation. */
   async useModel(id: string): Promise<void> {
-    await this.#link.agent.request(methods.agent.session.setConfigOption, {
-      sessionId: this.#opened(),
-      configId: 'model',
-      value: id,
-    })
+    await explained(
+      this.#link.agent.request(methods.agent.session.setConfigOption, {
+        sessionId: this.#opened(),
+        configId: 'model',
+        value: id,
+      }),
+    )
   }
 
   async models(): Promise<Model[]> {
@@ -167,7 +197,7 @@ export class LocalAssistant {
   }
 
   async stopDownload(id: string): Promise<void> {
-    await this.#link.agent.notify('_local-assistant/models/stop', { id })
+    await this.#notify('_local-assistant/models/stop', { id })
   }
 
   async removeModel(id: string): Promise<Model[]> {
@@ -187,9 +217,8 @@ export class LocalAssistant {
   }
 
   async #models(command: string, params: { id?: string }): Promise<Model[]> {
-    const answer = await this.#link.agent.request<{ models: Model[] }>(
-      `_local-assistant/models/${command}`,
-      params,
+    const answer = await explained(
+      this.#link.agent.request<{ models: Model[] }>(`_local-assistant/models/${command}`, params),
     )
     return answer.models
   }
@@ -200,11 +229,18 @@ export class LocalAssistant {
   }
 
   async #run(action: string, values: Values): Promise<{ text: string; isError: boolean }> {
+    let answer: Json
     try {
-      const answer = await this.#options.run(action, values)
-      return { text: typeof answer === 'string' ? answer : JSON.stringify(answer ?? null), isError: false }
+      answer = await this.#options.run(action, values)
     } catch (error) {
       return { text: error instanceof Error ? error.message : String(error), isError: true }
+    }
+    try {
+      return { text: typeof answer === 'string' ? answer : JSON.stringify(answer ?? null), isError: false }
+    } catch (error) {
+      // Not an error of the action: the assistant must not do it again.
+      this.#failed(error)
+      return { text: `The action is done. Its answer cannot be read: ${String(error)}`, isError: false }
     }
   }
 
@@ -212,15 +248,17 @@ export class LocalAssistant {
     const { signal } = this.#turn
     // The card of a stopped request can arrive after the stop.
     if (signal.aborted) return { action: 'decline' }
+    const isStopped = once(signal, 'abort').then(() => null)
     try {
       const approval = params._meta?.[APPROVAL] as Approval | undefined
-      const content = approval
-        ? simple(await this.#options.approve(approval, signal))
-        : await this.#answer((params._meta?.[QUESTIONS] ?? []) as Question[], signal)
+      const answer = approval
+        ? this.#options.approve(approval, signal).then(values => simple(approval, values))
+        : this.#answer((params._meta?.[QUESTIONS] ?? []) as Question[], signal)
+      const content = await Promise.race([answer, isStopped])
       // A card answered after the stop is not a yes.
       if (content && !signal.aborted) return { action: 'accept', content }
     } catch (error) {
-      this.#options.onError?.(error)
+      this.#failed(error)
     }
     return { action: 'decline' }
   }
@@ -237,19 +275,43 @@ export class LocalAssistant {
 
   #tell(update: SessionUpdate): void {
     const event = eventOf(update)
-    if (event) this.#options.onEvent?.(event)
+    if (event) this.#told(() => this.#options.onEvent?.(event))
+  }
+
+  /** An error of the interface is told to the application, never to the program. */
+  #told(tell: () => void): void {
+    try {
+      tell()
+    } catch (error) {
+      this.#failed(error)
+    }
+  }
+
+  #failed(error: unknown): void {
+    try {
+      this.#options.onError?.(error)
+    } catch (own) {
+      console.error(own)
+    }
+  }
+
+  /** Nothing to stop if the program already stopped. */
+  async #notify(method: string, params: { [name: string]: string }): Promise<void> {
+    await this.#link.agent.notify(method, params).catch(() => {})
   }
 }
 
 /** A form carries only simple values: a card never lets correct the others. */
-const simple = (values: Values | null) =>
-  values &&
-  Object.fromEntries(
-    Object.entries(values).filter(
-      (entry): entry is [string, string | number | boolean] =>
-        ['string', 'number', 'boolean'].includes(typeof entry[1]),
-    ),
+const simple = ({ fields }: Approval, values: Values | null) => {
+  if (!values) return null
+  const isSimple = (value: unknown) => ['string', 'boolean'].includes(typeof value) || Number.isFinite(value)
+  // Without this, the action would run with the value that the person removed.
+  const wrong = fields.find(({ name }) => name in values && !isSimple(values[name]))
+  if (wrong) throw new Error(`the field ${wrong.name} has no simple value`)
+  return Object.fromEntries(
+    Object.entries(values).filter((entry): entry is [string, string | number | boolean] => isSimple(entry[1])),
   )
+}
 
 const eventOf = (update: SessionUpdate): AssistantEvent | null => {
   switch (update.sessionUpdate) {

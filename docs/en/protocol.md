@@ -79,6 +79,56 @@ await assistant.close()
 
 `stop()` stops the request and closes its card. `useModel(id)` changes the model and keeps the conversation.
 
+## With Rust and Tauri
+
+The SDK is in [`sdk/rust`](../../sdk/rust). It needs Tokio. A complete application is in [`examples/rust`](../../examples/rust).
+
+```rust
+use local_assistant_sdk::{Error, LocalAssistant, Options};
+
+let options = Options {
+    program: "/path/local-assistant".into(),
+    application: serde_json::from_str(include_str!("application.json"))?,
+    ..Options::default()
+};
+// `desk` implements `Host`: run, approve and ask are required.
+let assistant = LocalAssistant::start(options, desk).await?;
+match assistant.open().await {
+    Ok(_) => {}
+    // Show the models, ask the person, then: assistant.download_model(&id).await?
+    Err(Error::MissingModels(models)) => show(models),
+    Err(error) => return Err(error.into()),
+}
+assistant.ask("Extend the loan of Dune by 10 days").await?;
+assistant.close().await;
+```
+
+When the person stops the request, the future of the card is dropped: close its window there. A card that panics refuses.
+
+## With Python
+
+The SDK is in [`sdk/python`](../../sdk/python). It uses asyncio, and no other package. A complete program is in [`examples/python`](../../examples/python).
+
+```python
+from local_assistant import LocalAssistant, MissingModels
+
+async with await LocalAssistant.start(
+    program="/path/local-assistant",
+    application=application,
+    run=library.run,
+    approve=show_card,  # None refuses
+    ask=show_form,  # None closes
+    on_event=show_event,
+) as assistant:
+    try:
+        await assistant.open()
+    except MissingModels as error:
+        ...  # Show error.models, ask the person, then: await assistant.download_model(id)
+    await assistant.ask("Extend the loan of Dune by 10 days")
+```
+
+When the person stops the request, the card is cancelled (`asyncio.CancelledError`): close its window there.
+
 ## Without an SDK
 
 | Message | Direction | Content |

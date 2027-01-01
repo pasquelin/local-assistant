@@ -79,6 +79,56 @@ await assistant.close()
 
 `stop()` arrête la demande et ferme sa carte. `useModel(id)` change le modèle et garde la conversation.
 
+## Avec Rust et Tauri
+
+Le SDK est dans [`sdk/rust`](../../sdk/rust). Il a besoin de Tokio. Une application complète est dans [`examples/rust`](../../examples/rust).
+
+```rust
+use local_assistant_sdk::{Error, LocalAssistant, Options};
+
+let options = Options {
+    program: "/path/local-assistant".into(),
+    application: serde_json::from_str(include_str!("application.json"))?,
+    ..Options::default()
+};
+// `desk` met en œuvre `Host` : run, approve et ask sont obligatoires.
+let assistant = LocalAssistant::start(options, desk).await?;
+match assistant.open().await {
+    Ok(_) => {}
+    // Montre les modèles, demande à la personne, puis : assistant.download_model(&id).await?
+    Err(Error::MissingModels(models)) => show(models),
+    Err(error) => return Err(error.into()),
+}
+assistant.ask("Extend the loan of Dune by 10 days").await?;
+assistant.close().await;
+```
+
+Quand la personne arrête la demande, la carte est abandonnée (*future dropped*) : ferme alors sa fenêtre. Une carte qui s'arrête sur une erreur refuse.
+
+## Avec Python
+
+Le SDK est dans [`sdk/python`](../../sdk/python). Il emploie asyncio, et aucun autre paquet. Un programme complet est dans [`examples/python`](../../examples/python).
+
+```python
+from local_assistant import LocalAssistant, MissingModels
+
+async with await LocalAssistant.start(
+    program="/path/local-assistant",
+    application=application,
+    run=library.run,
+    approve=show_card,  # None refuse
+    ask=show_form,  # None ferme
+    on_event=show_event,
+) as assistant:
+    try:
+        await assistant.open()
+    except MissingModels as error:
+        ...  # Montre error.models, demande à la personne, puis : await assistant.download_model(id)
+    await assistant.ask("Extend the loan of Dune by 10 days")
+```
+
+Quand la personne arrête la demande, la carte est annulée (`asyncio.CancelledError`) : ferme alors sa fenêtre.
+
 ## Sans SDK
 
 | Message | Sens | Contenu |

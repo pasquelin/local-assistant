@@ -59,11 +59,11 @@ All SDKs use the same protocol. The first ones cover the most used languages:
 | Swift | macOS | On request |
 | Go | Tools, servers | On request |
 
-If the ACP trial succeeds, its existing kits do part of the work. An SDK then adds only the start of the program, the actions and the approval card. No official ACP kit was found for C#: this SDK needs more work.
+TypeScript, Rust and Python exist; C#, Java and Kotlin are planned. The TypeScript SDK uses the official ACP kit. Each other SDK carries the small part of the protocol that it needs: this works in every language, and adds almost no dependency.
 
 ## Conformity
 
-One set of recorded exchanges tests every SDK. An SDK is accepted when it gives the expected messages, refusals included.
+One set of recorded exchanges, in [`sdk/conformity`](../../sdk/conformity), tests every SDK. An SDK is accepted when it gives the expected messages, refusals included. A new case then tests all the SDKs.
 
 ## What an application always provides
 

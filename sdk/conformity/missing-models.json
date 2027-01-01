@@ -1,0 +1,37 @@
+{
+  "about": "Missing models are listed, then downloaded, and the assistant opens",
+  "application": {"name": "Little Library", "actions": [{"id": "list_loans", "title": "List the loans", "operation": "read"}, {"id": "extend_loan", "title": "Extend a loan", "operation": "write"}]},
+  "calls": [
+    {"call": "ask", "with": "Hello", "fails": "open"},
+    {"call": "open", "missing": ["small"]},
+    {"call": "models", "gives": [{"id": "small", "role": "conversation", "name": "Small model", "publisher": "Someone", "license": "Apache-2.0", "bytes": 1000, "isPresent": false, "isChosen": true}]},
+    {"call": "downloadModel", "with": "small", "gives": [{"id": "small", "role": "conversation", "name": "Small model", "publisher": "Someone", "license": "Apache-2.0", "bytes": 1000, "isPresent": true, "isChosen": true}]},
+    {"call": "downloadModel", "with": "unknown", "fails": "unknown model"},
+    {"call": "open", "gives": []},
+    {"call": "stopDownload", "with": "small"},
+    {"call": "removeModel", "with": "small", "gives": []}
+  ],
+  "progress": [
+    {"id": "small", "present": 500, "bytes": 1000},
+    {"id": "small", "present": 1000, "bytes": 1000}
+  ],
+  "exchange": [
+    {"get": [{"jsonrpc": "2.0", "id": "$start", "method": "initialize", "params": {"protocolVersion": 1, "clientCapabilities": {"elicitation": {"form": {}}}}}]},
+    {"send": {"jsonrpc": "2.0", "id": "$start", "result": {"protocolVersion": 1, "agentCapabilities": {"loadSession": false, "mcpCapabilities": {"http": true, "sse": false}}, "authMethods": [], "agentInfo": {"name": "local-assistant", "version": "0.1.0"}}}},
+    {"get": [{"jsonrpc": "2.0", "id": "$a", "method": "session/new", "params": {}}]},
+    {"send": {"jsonrpc": "2.0", "id": "$a", "error": {"code": -32602, "message": "Invalid params", "data": {"missingModels": [{"id": "small", "role": "conversation", "name": "Small model", "publisher": "Someone", "license": "Apache-2.0", "bytes": 1000, "isPresent": false, "isChosen": true}]}}}},
+    {"get": [{"jsonrpc": "2.0", "id": "$b", "method": "_local-assistant/models/list", "params": {}}]},
+    {"send": {"jsonrpc": "2.0", "id": "$b", "result": {"models": [{"id": "small", "role": "conversation", "name": "Small model", "publisher": "Someone", "license": "Apache-2.0", "bytes": 1000, "isPresent": false, "isChosen": true}]}}},
+    {"get": [{"jsonrpc": "2.0", "id": "$c", "method": "_local-assistant/models/download", "params": {"id": "small"}}]},
+    {"send": {"jsonrpc": "2.0", "method": "_local-assistant/models/progress", "params": {"id": "small", "present": 500, "bytes": 1000}}},
+    {"send": {"jsonrpc": "2.0", "method": "_local-assistant/models/progress", "params": {"id": "small", "present": 1000, "bytes": 1000}}},
+    {"send": {"jsonrpc": "2.0", "id": "$c", "result": {"models": [{"id": "small", "role": "conversation", "name": "Small model", "publisher": "Someone", "license": "Apache-2.0", "bytes": 1000, "isPresent": true, "isChosen": true}]}}},
+    {"get": [{"jsonrpc": "2.0", "id": "$d", "method": "_local-assistant/models/download", "params": {"id": "unknown"}}]},
+    {"send": {"jsonrpc": "2.0", "id": "$d", "error": {"code": -32602, "message": "Invalid params", "data": "unknown model"}}},
+    {"get": [{"jsonrpc": "2.0", "id": "$open", "method": "session/new", "params": {"mcpServers": [], "_meta": {"local-assistant/application": {"name": "Little Library", "actions": [{"id": "list_loans", "title": "List the loans", "operation": "read"}, {"id": "extend_loan", "title": "Extend a loan", "operation": "write"}]}}}}]},
+    {"send": {"jsonrpc": "2.0", "id": "$open", "result": {"sessionId": "session-1", "configOptions": [], "_meta": {"local-assistant/problems": []}}}},
+    {"get": [{"jsonrpc": "2.0", "method": "_local-assistant/models/stop", "params": {"id": "small"}}]},
+    {"get": [{"jsonrpc": "2.0", "id": "$e", "method": "_local-assistant/models/remove", "params": {"id": "small"}}]},
+    {"send": {"jsonrpc": "2.0", "id": "$e", "result": {"models": []}}}
+  ]
+}

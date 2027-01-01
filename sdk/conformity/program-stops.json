@@ -1,0 +1,21 @@
+{
+  "about": "The program stops during a request: the request fails, and closing works",
+  "application": {"name": "Little Library", "actions": [{"id": "list_loans", "title": "List the loans", "operation": "read"}, {"id": "extend_loan", "title": "Extend a loan", "operation": "write"}]},
+  "calls": [
+    {"call": "open", "gives": []},
+    {"call": "ask", "with": "Hello", "fails": ""},
+    {"call": "ask", "with": "Hello", "fails": ""}
+  ],
+  "events": [
+    {"type": "text", "text": "One "}
+  ],
+  "exchange": [
+    {"get": [{"jsonrpc": "2.0", "id": "$start", "method": "initialize", "params": {"protocolVersion": 1, "clientCapabilities": {"elicitation": {"form": {}}}}}]},
+    {"send": {"jsonrpc": "2.0", "id": "$start", "result": {"protocolVersion": 1, "agentCapabilities": {"loadSession": false, "mcpCapabilities": {"http": true, "sse": false}}, "authMethods": [], "agentInfo": {"name": "local-assistant", "version": "0.1.0"}}}},
+    {"get": [{"jsonrpc": "2.0", "id": "$open", "method": "session/new", "params": {"mcpServers": [], "_meta": {"local-assistant/application": {"name": "Little Library", "actions": [{"id": "list_loans", "title": "List the loans", "operation": "read"}, {"id": "extend_loan", "title": "Extend a loan", "operation": "write"}]}}}}]},
+    {"send": {"jsonrpc": "2.0", "id": "$open", "result": {"sessionId": "session-1", "configOptions": [], "_meta": {"local-assistant/problems": []}}}},
+    {"get": [{"jsonrpc": "2.0", "id": "$ask", "method": "session/prompt", "params": {"sessionId": "session-1", "prompt": [{"type": "text", "text": "Hello"}]}}]},
+    {"send": {"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "session-1", "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "One "}}}}},
+    {"exit": {"code": 3, "says": "out of memory"}}
+  ]
+}

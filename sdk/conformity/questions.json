@@ -1,0 +1,27 @@
+{
+  "about": "One form asks several things, and a closed form gives no answer",
+  "application": {"name": "Little Library", "actions": [{"id": "list_loans", "title": "List the loans", "operation": "read"}, {"id": "extend_loan", "title": "Extend a loan", "operation": "write"}]},
+  "calls": [
+    {"call": "open", "gives": []},
+    {"call": "ask", "with": "Help me", "gives": "done"}
+  ],
+  "ask": [
+    {"questions": [{"question": "Which book?", "choices": ["Dune", "Emma"], "isMultiple": false}, {"question": "Which members?", "choices": ["Marie", "Paul", "Ana"], "isMultiple": true}, {"question": "Why?", "choices": [], "isMultiple": false}], "gives": [["Emma"], ["Marie", "Ana"], ["A gift"]]},
+    {"questions": [{"question": "Which book?", "choices": ["Dune", "Emma"], "isMultiple": false}], "gives": null},
+    {"questions": [{"question": "Which book?", "choices": ["Dune", "Emma"], "isMultiple": false}], "fails": "the window is closed"}
+  ],
+  "exchange": [
+    {"get": [{"jsonrpc": "2.0", "id": "$start", "method": "initialize", "params": {"protocolVersion": 1, "clientCapabilities": {"elicitation": {"form": {}}}}}]},
+    {"send": {"jsonrpc": "2.0", "id": "$start", "result": {"protocolVersion": 1, "agentCapabilities": {"loadSession": false, "mcpCapabilities": {"http": true, "sse": false}}, "authMethods": [], "agentInfo": {"name": "local-assistant", "version": "0.1.0"}}}},
+    {"get": [{"jsonrpc": "2.0", "id": "$open", "method": "session/new", "params": {"mcpServers": [], "_meta": {"local-assistant/application": {"name": "Little Library", "actions": [{"id": "list_loans", "title": "List the loans", "operation": "read"}, {"id": "extend_loan", "title": "Extend a loan", "operation": "write"}]}}}}]},
+    {"send": {"jsonrpc": "2.0", "id": "$open", "result": {"sessionId": "session-1", "configOptions": [], "_meta": {"local-assistant/problems": []}}}},
+    {"get": [{"jsonrpc": "2.0", "id": "$ask", "method": "session/prompt", "params": {"sessionId": "session-1", "prompt": [{"type": "text", "text": "Help me"}]}}]},
+    {"send": {"jsonrpc": "2.0", "id": "form-1", "method": "elicitation/create", "params": {"mode": "form", "sessionId": "session-1", "message": "Read, then choose", "requestedSchema": {"type": "object", "properties": {"answer": {"type": "string"}}, "required": ["answer"]}, "_meta": {"local-assistant/questions": [{"question": "Which book?", "choices": ["Dune", "Emma"], "isMultiple": false}, {"question": "Which members?", "choices": ["Marie", "Paul", "Ana"], "isMultiple": true}, {"question": "Why?", "choices": [], "isMultiple": false}]}}}},
+    {"get": [{"jsonrpc": "2.0", "id": "form-1", "result": {"action": "accept", "content": {"answer": "Emma", "answer-2": ["Marie", "Ana"], "answer-3": "A gift"}}}]},
+    {"send": {"jsonrpc": "2.0", "id": "form-2", "method": "elicitation/create", "params": {"mode": "form", "sessionId": "session-1", "message": "Read, then choose", "requestedSchema": {"type": "object", "properties": {"answer": {"type": "string"}}, "required": ["answer"]}, "_meta": {"local-assistant/questions": [{"question": "Which book?", "choices": ["Dune", "Emma"], "isMultiple": false}]}}}},
+    {"get": [{"jsonrpc": "2.0", "id": "form-2", "result": {"action": "decline", "content": null}}]},
+    {"send": {"jsonrpc": "2.0", "id": "form-3", "method": "elicitation/create", "params": {"mode": "form", "sessionId": "session-1", "message": "Read, then choose", "requestedSchema": {"type": "object", "properties": {"answer": {"type": "string"}}, "required": ["answer"]}, "_meta": {"local-assistant/questions": [{"question": "Which book?", "choices": ["Dune", "Emma"], "isMultiple": false}]}}}},
+    {"get": [{"jsonrpc": "2.0", "id": "form-3", "result": {"action": "decline", "content": null}}]},
+    {"send": {"jsonrpc": "2.0", "id": "$ask", "result": {"stopReason": "end_turn"}}}
+  ]
+}

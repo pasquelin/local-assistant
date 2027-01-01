@@ -1,0 +1,45 @@
+{
+  "about": "Text arrives piece by piece, actions run in the application, and a failed action is told",
+  "application": {"name": "Little Library", "actions": [{"id": "list_loans", "title": "List the loans", "operation": "read"}, {"id": "extend_loan", "title": "Extend a loan", "operation": "write"}]},
+  "calls": [
+    {"call": "open", "gives": []},
+    {"call": "ask", "with": "Who has Dune?", "gives": "done"}
+  ],
+  "run": [
+    {"action": "list_loans", "values": {"query": "Dune"}, "gives": [{"id": "loan-7", "title": "Dune"}]},
+    {"action": "list_loans", "values": {}, "gives": "No loan é — 東"},
+    {"action": "list_loans", "values": {"page": 2}, "gives": null},
+    {"action": "list_loans", "values": {"query": "?"}, "fails": "no such loan"}
+  ],
+  "events": [
+    {"type": "started", "id": "call-1", "title": "List the loans", "isChange": false, "action": "list_loans", "values": {"query": "Dune"}},
+    {"type": "ended", "id": "call-1", "isDone": true},
+    {"type": "started", "id": "call-2", "title": "Search", "isChange": false, "values": {"request": "loan"}},
+    {"type": "ended", "id": "call-2", "isDone": false},
+    {"type": "text", "text": "Marie "},
+    {"type": "text", "text": "é 東\n"}
+  ],
+  "exchange": [
+    {"get": [{"jsonrpc": "2.0", "id": "$start", "method": "initialize", "params": {"protocolVersion": 1, "clientCapabilities": {"elicitation": {"form": {}}}}}]},
+    {"send": {"jsonrpc": "2.0", "id": "$start", "result": {"protocolVersion": 1, "agentCapabilities": {"loadSession": false, "mcpCapabilities": {"http": true, "sse": false}}, "authMethods": [], "agentInfo": {"name": "local-assistant", "version": "0.1.0"}}}},
+    {"get": [{"jsonrpc": "2.0", "id": "$open", "method": "session/new", "params": {"mcpServers": [], "_meta": {"local-assistant/application": {"name": "Little Library", "actions": [{"id": "list_loans", "title": "List the loans", "operation": "read"}, {"id": "extend_loan", "title": "Extend a loan", "operation": "write"}]}}}}]},
+    {"send": {"jsonrpc": "2.0", "id": "$open", "result": {"sessionId": "session-1", "configOptions": [], "_meta": {"local-assistant/problems": []}}}},
+    {"get": [{"jsonrpc": "2.0", "id": "$ask", "method": "session/prompt", "params": {"sessionId": "session-1", "prompt": [{"type": "text", "text": "Who has Dune?"}]}}]},
+    {"send": {"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "session-1", "update": {"sessionUpdate": "tool_call", "toolCallId": "call-1", "title": "List the loans", "kind": "read", "status": "in_progress", "rawInput": {"tool": "act", "action": "list_loans", "values": {"query": "Dune"}}}}}},
+    {"send": {"jsonrpc": "2.0", "id": "run-1", "method": "_local-assistant/run", "params": {"sessionId": "session-1", "action": "list_loans", "values": {"query": "Dune"}}}},
+    {"get": [{"jsonrpc": "2.0", "id": "run-1", "result": {"text": "[{\"id\":\"loan-7\",\"title\":\"Dune\"}]", "isError": false}}]},
+    {"send": {"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "session-1", "update": {"sessionUpdate": "tool_call_update", "toolCallId": "call-1", "status": "completed", "content": []}}}},
+    {"send": {"jsonrpc": "2.0", "id": "run-2", "method": "_local-assistant/run", "params": {"sessionId": "session-1", "action": "list_loans", "values": {}}}},
+    {"get": [{"jsonrpc": "2.0", "id": "run-2", "result": {"text": "No loan é — 東", "isError": false}}]},
+    {"send": {"jsonrpc": "2.0", "id": "run-3", "method": "_local-assistant/run", "params": {"sessionId": "session-1", "action": "list_loans", "values": {"page": 2}}}},
+    {"get": [{"jsonrpc": "2.0", "id": "run-3", "result": {"text": "null", "isError": false}}]},
+    {"send": {"jsonrpc": "2.0", "id": "run-4", "method": "_local-assistant/run", "params": {"sessionId": "session-1", "action": "list_loans", "values": {"query": "?"}}}},
+    {"get": [{"jsonrpc": "2.0", "id": "run-4", "result": {"text": "no such loan", "isError": true}}]},
+    {"send": {"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "session-1", "update": {"sessionUpdate": "tool_call", "toolCallId": "call-2", "title": "Search", "kind": "read", "status": "in_progress", "rawInput": {"tool": "act", "action": null, "values": {"request": "loan"}}}}}},
+    {"send": {"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "session-1", "update": {"sessionUpdate": "tool_call_update", "toolCallId": "call-2", "status": "failed", "content": []}}}},
+    {"send": {"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "session-1", "update": {"sessionUpdate": "plan", "entries": []}}}},
+    {"send": {"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "session-1", "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Marie "}}}}},
+    {"send": {"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "session-1", "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "é 東\n"}}}}},
+    {"send": {"jsonrpc": "2.0", "id": "$ask", "result": {"stopReason": "end_turn"}}}
+  ]
+}

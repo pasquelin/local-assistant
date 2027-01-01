@@ -40,7 +40,6 @@ Each line gives a recommendation. None is accepted yet.
 
 The first trials succeeded: see [trials](trials.md). These risks remain:
 
-1. Quality in English: no measurement exists.
-2. Memory used when two applications each open their assistant.
-3. Quality and speed of a small model in a page, with WebAssembly or WebGPU.
-4. The program on Windows and Linux.
+1. Memory used when two applications each open their assistant.
+2. Quality and speed of a small model in a page, with WebAssembly or WebGPU.
+3. The program on Windows and Linux.

@@ -5,3 +5,6 @@ node_modules/
 .DS_Store
 target/
 dist/
+__pycache__/
+*.egg-info/
+.mypy_cache/

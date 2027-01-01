@@ -40,7 +40,6 @@ Chaque ligne donne une recommandation. Aucune n'est encore acceptée.
 
 Les premiers essais ont réussi : voir les [essais techniques](trials.md). Ces risques restent :
 
-1. La qualité en anglais : aucune mesure n'existe.
-2. La mémoire employée quand deux applications ouvrent chacune leur assistant.
-3. La qualité et la vitesse d'un petit modèle dans une page, avec WebAssembly ou WebGPU.
-4. Le programme sur Windows et Linux.
+1. La mémoire employée quand deux applications ouvrent chacune leur assistant.
+2. La qualité et la vitesse d'un petit modèle dans une page, avec WebAssembly ou WebGPU.
+3. Le programme sur Windows et Linux.
