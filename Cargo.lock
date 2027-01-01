@@ -1897,7 +1897,7 @@ dependencies = [
 
 [[package]]
 name = "local-assistant"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "agent-client-protocol",
  "anyhow",
@@ -1926,7 +1926,7 @@ dependencies = [
 
 [[package]]
 name = "local-assistant-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "jsonschema",
  "serde",
@@ -1937,7 +1937,7 @@ dependencies = [
 
 [[package]]
 name = "local-assistant-example-rust"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "local-assistant-library",
@@ -1948,7 +1948,7 @@ dependencies = [
 
 [[package]]
 name = "local-assistant-library"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "local-assistant-core",
  "serde_json",
@@ -1956,7 +1956,7 @@ dependencies = [
 
 [[package]]
 name = "local-assistant-models"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "llama-cpp-2",
  "local-assistant-core",
@@ -1974,7 +1974,7 @@ dependencies = [
 
 [[package]]
 name = "local-assistant-replay"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1982,7 +1982,7 @@ dependencies = [
 
 [[package]]
 name = "local-assistant-sdk"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
