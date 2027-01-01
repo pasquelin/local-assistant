@@ -131,6 +131,29 @@ local-assistant --set online.allowed=true --set models.conversation=online
 |---|---|---|
 | `mcp.serve` | `false` | Un autre assistant de cet ordinateur peut employer les actions de l'application ouverte : voir [MCP](mcp.md) |
 
+## Choisir une valeur
+
+Les valeurs par défaut conviennent à la plupart des applications. Change un seul réglage, puis repose les mêmes demandes.
+
+| Ce que tu vois | Change | Prix |
+|---|---|---|
+| L'assistant ne voit pas la bonne action | Complète d'abord sa [description](drivers.md). Puis monte `search.shown` à 8 ou 10 | Plus de texte à lire à chaque étape |
+| Il voit la bonne action, mais choisit mal | Monte `conversation.reasoningTokens` à 200 ou 300 | Une réponse plus lente |
+| Les réponses sont lentes | Baisse `conversation.reasoningTokens`, puis `search.shown` | Plus d'erreurs possibles |
+| Il oublie le début d'une longue conversation | Monte `conversation.contextTokens` à 32 768 | Plus de mémoire |
+| L'ordinateur a peu de mémoire | Baisse `conversation.contextTokens` à 8 192 | Il oublie plus tôt |
+| Une longue réponse ou une longue tâche s'arrête avant la fin | Monte `conversation.turnTokens`, puis `conversation.maxCalls` | Une erreur dure plus longtemps avant l'arrêt |
+| L'assistant lit de longues listes en beaucoup de pages | Monte `conversation.toolAnswerLength` | La conversation remplit sa mémoire plus tôt |
+| Il choisit bien, mais doit connaître tes règles | Écris `conversation.instructions`, en quelques lignes | Ce texte est lu dans chaque conversation |
+| Le LoRA change trop les réponses | Baisse `models.lora.scale` à 0.5, puis [compare de nouveau](https://github.com/pasquelin/local-assistant-training/blob/main/docs/fr/follow.md) | Un effet plus faible |
+
+- Un token est un morceau de mot : environ 4 lettres en anglais, 3 en français.
+- Quand la mémoire de la conversation est pleine, les plus anciens messages sont oubliés, et la personne est prévenue.
+- `search.reread` n'a d'effet qu'avec `models.ranking`.
+- Aucun réglage ne remplace une description claire d'une action : c'est la première chose à corriger.
+
+Pour suivre l'effet d'un changement, mets `log.enabled` à `true`. Le [journal](#journal) donne chaque action, son résultat et son heure.
+
 ## Journal
 
 | Réglage | Défaut | Effet |

@@ -131,6 +131,29 @@ local-assistant --set online.allowed=true --set models.conversation=online
 |---|---|---|
 | `mcp.serve` | `false` | Another assistant of this computer can use the actions of the open application: see [MCP](mcp.md) |
 
+## Choose a value
+
+The default values suit most applications. Change one setting, then ask the same requests again.
+
+| What you see | Change | Price |
+|---|---|---|
+| The assistant does not see the right action | First complete its [description](drivers.md). Then raise `search.shown` to 8 or 10 | More text to read at each step |
+| It sees the right action, but chooses badly | Raise `conversation.reasoningTokens` to 200 or 300 | A slower answer |
+| The answers are slow | Lower `conversation.reasoningTokens`, then `search.shown` | More errors are possible |
+| It forgets the start of a long conversation | Raise `conversation.contextTokens` to 32,768 | More memory |
+| The computer has little memory | Lower `conversation.contextTokens` to 8,192 | It forgets sooner |
+| A long answer or a long task stops before its end | Raise `conversation.turnTokens`, then `conversation.maxCalls` | A mistake lasts longer before it stops |
+| The assistant reads long lists in many pages | Raise `conversation.toolAnswerLength` | The conversation fills its memory sooner |
+| It chooses well, but must know your rules | Write `conversation.instructions`, in a few lines | This text is read in each conversation |
+| The LoRA changes the answers too much | Lower `models.lora.scale` to 0.5, then [compare again](https://github.com/pasquelin/local-assistant-training/blob/main/docs/en/follow.md) | A weaker effect |
+
+- A token is a piece of a word: about 4 letters in English, 3 in French.
+- When the memory of the conversation is full, the oldest messages are forgotten, and the person is told.
+- `search.reread` has an effect only with `models.ranking`.
+- No setting replaces a clear description of an action: it is the first thing to correct.
+
+To follow the effect of a change, set `log.enabled` to `true`. The [log](#log) gives each action, its result and its time.
+
 ## Log
 
 | Setting | Default | Effect |
