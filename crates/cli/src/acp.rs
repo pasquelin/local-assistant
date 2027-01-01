@@ -409,9 +409,13 @@ impl Service {
             lock(&session.place).leave();
         }
         match kept::delete(&self.config, &request.session_id.to_string()) {
+            Err(error) => Err(failure(format!("{error:#}"))),
             // An open conversation can have no file yet.
-            Err(error) if session.is_none() => Err(refused(error.to_string())),
-            _ => Ok(DeleteSessionResponse::new()),
+            Ok(false) if session.is_none() => Err(refused(format!(
+                "no conversation has the name {}",
+                request.session_id
+            ))),
+            Ok(_) => Ok(DeleteSessionResponse::new()),
         }
     }
 

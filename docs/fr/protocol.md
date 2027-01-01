@@ -207,7 +207,7 @@ Avec le réglage `conversation.keep`, le moteur garde chaque conversation sur ce
 | `resume(id)` | `resume(id)` | `ResumeAsync(id)` | `resume(id)` |
 | `deleteConversation(id)` | `delete_conversation(id)` | `DeleteConversationAsync(id)` | `deleteConversation(id)` |
 
-`resume` remplace `open`. D'abord, les événements `person` et `text` donnent tout ce qui a été dit : remplis ta page avec eux. Ensuite, `ask` continue. Sans le réglage, rien de nouveau n'est gardé : la liste contient seulement les conversations déjà là, et celle que tu reprends ne grandit plus. L'événement `notKept` dit qu'une réponse n'est pas dans le fichier : le disque est plein, ou un autre programme a continué la même conversation. Lis [ce que contient un fichier](security.md#conversations-gardées).
+`resume` remplace `open`. D'abord, les événements `person` et `text` donnent tout ce qui a été dit : remplis ta page avec eux. Ensuite, `ask` continue. Sans le réglage, rien de nouveau n'est gardé : la liste contient seulement les conversations déjà là, et celle que tu reprends ne grandit plus. L'événement `notKept` dit qu'une réponse n'est pas dans le fichier : le disque est plein, un autre programme a continué la même conversation, ou la personne l'a effacée depuis un terminal. Une action ne doit pas attendre `open`, `resume` ni l'effacement de la conversation ouverte : ils attendent la fin de cette action. Lis [ce que contient un fichier](security.md#conversations-gardées).
 
 ## Sans SDK
 

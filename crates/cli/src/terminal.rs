@@ -57,6 +57,7 @@ fn connect(config: &Config, servers: BTreeMap<String, Server>) -> Connected {
         .filter_map(|(name, server)| match server.expanded() {
             Ok(server) => Some((name, server)),
             Err(error) => {
+                config.log.failed("server", &error);
                 problems.push(format!("{name}: {error:#}"));
                 None
             }
@@ -146,13 +147,13 @@ pub fn talk(config: &Config, options: TalkOptions) -> anyhow::Result<()> {
             Ok(text) => json!({ "type": "answer", "value": text }),
             Err(error) => json!({ "type": "error", "value": error.to_string() }),
         });
-        place.save(config, assistant.kept())?;
+        kept(config, &mut place, &assistant)?;
         answer?;
         return Ok(());
     }
     if let Some(request) = options.request {
         let answer = answer(config, &mut assistant, &mut tools, &request);
-        place.save(config, assistant.kept())?;
+        kept(config, &mut place, &assistant)?;
         answer?;
         return Ok(());
     }
@@ -179,7 +180,7 @@ pub fn talk(config: &Config, options: TalkOptions) -> anyhow::Result<()> {
                         Ok(_) | Err(AssistantError::Stopped) => Ok(()),
                         Err(error) => Err(error.into()),
                     }
-                    .and(place.save(config, assistant.kept())),
+                    .and(kept(config, &mut place, &assistant)),
                 };
                 if let Err(error) = done {
                     eprintln!("{}", shown(&format!("{error:#}")));
@@ -298,6 +299,12 @@ fn begin(config: &Config, assistant: &mut Assistant) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Keeps the conversation, if the settings ask for it.
+fn kept(config: &Config, place: &mut Place, assistant: &Assistant) -> anyhow::Result<()> {
+    let done = place.save(config, assistant.kept());
+    done.inspect_err(|error| config.log.failed("notKept", error))
+}
+
 /// The person chooses a conversation of this application, and reads it again.
 fn resume(config: &Config, assistant: &mut Assistant, place: &mut Place) -> anyhow::Result<()> {
     let all: Vec<_> = kept::list(config)?
@@ -346,7 +353,9 @@ fn summary(own: &kept::Summary) -> String {
 pub fn conversations(config: &Config, action: Option<ConversationAction>) -> anyhow::Result<()> {
     if let Some(ConversationAction::Delete { conversations }) = action {
         for id in conversations {
-            kept::delete(config, &id)?;
+            if !kept::delete(config, &id)? {
+                bail!("no conversation has the name {id}");
+            }
         }
         return Ok(());
     }

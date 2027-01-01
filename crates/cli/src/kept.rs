@@ -109,7 +109,7 @@ impl Place {
                 // The person deleted it: it must not come back.
                 None => {
                     self.leave();
-                    return Ok(());
+                    bail!("this conversation is deleted: the next answers are not kept")
                 }
                 Some(own) if own.changed != last => {
                     bail!("another program continued this conversation: this answer is not kept")
@@ -198,11 +198,13 @@ pub fn list(config: &Config) -> anyhow::Result<Vec<Summary>> {
     Ok(all)
 }
 
-pub fn delete(config: &Config, id: &str) -> anyhow::Result<()> {
-    match fs::remove_file(file(config, id)?) {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            bail!("no conversation has the name {id}")
-        }
-        done => Ok(done?),
+/// `false`: the conversation has no file.
+pub fn delete(config: &Config, id: &str) -> anyhow::Result<bool> {
+    let file = file(config, id)?;
+    // Left by a stop in the middle of a write.
+    let _ = fs::remove_file(file.with_extension("new"));
+    match fs::remove_file(file) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        done => Ok(done.map(|()| true)?),
     }
 }

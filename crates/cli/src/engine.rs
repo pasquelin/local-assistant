@@ -104,7 +104,8 @@ impl Opened {
     /// Gives the models to one conversation.
     pub fn join(&mut self, config: &Config, application: Application) -> anyhow::Result<Assistant> {
         if online::is_chosen(config) {
-            self.talk = Some(online::open(config, &application.name)?);
+            let talk = online::open(config, &application.name);
+            self.talk = Some(talk.inspect_err(|error| config.log.failed("models", error))?);
         }
         self.assemble(config, application)
     }
@@ -194,6 +195,7 @@ pub fn switch(
         Ok(assistant.switch(|| open().map_err(|error| ModelError::Other(format!("{error:#}"))))?)
     };
     if let Err(error) = open(id) {
+        config.log.failed("models", &error);
         open(current)?;
         return Err(error);
     }

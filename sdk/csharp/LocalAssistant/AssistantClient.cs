@@ -131,7 +131,7 @@ public sealed class AssistantClient : IAsyncDisposable
             Stop();
             lock (_lock)
             {
-                _session = null;
+                _session = _session == id ? null : _session;
             }
         }
 

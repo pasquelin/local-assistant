@@ -450,8 +450,31 @@ fn a_conversation_deleted_from_a_terminal_does_not_come_back() {
         .status()
         .unwrap();
     assert!(done.success());
-    program.ask("session/prompt", prompt(&id, "And now?"));
+    for is_first in [true, false] {
+        let (_, others) = program.ask("session/prompt", prompt(&id, "And now?"));
+        let is_told = others.iter().any(|own| own["method"] == NOT_KEPT);
+        assert_eq!(is_told, is_first, "{others:?}");
+    }
     assert_eq!(conversations(home.path()), Vec::<String>::new());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_deletion_that_the_system_refuses_is_told() {
+    use std::{fs::Permissions, os::unix::fs::PermissionsExt};
+    let home = tempfile::tempdir().unwrap();
+    let (address, _) = service();
+    let mut program = Program::start(home.path(), Some(&kept_settings(&address)));
+    let id = talk(&mut program, &address, "Good morning");
+    let file = files(home.path())
+        .into_iter()
+        .find(|file| file.to_string_lossy().contains(&id))
+        .unwrap();
+    let folder = file.parent().unwrap();
+    std::fs::set_permissions(folder, Permissions::from_mode(0o500)).unwrap();
+    let (answer, _) = program.ask("session/delete", json!({ "sessionId": id }));
+    std::fs::set_permissions(folder, Permissions::from_mode(0o700)).unwrap();
+    assert!(answer["error"].is_object() && file.exists(), "{answer}");
 }
 
 #[test]

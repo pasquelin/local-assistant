@@ -207,7 +207,7 @@ With the setting `conversation.keep`, the engine keeps each conversation on this
 | `resume(id)` | `resume(id)` | `ResumeAsync(id)` | `resume(id)` |
 | `deleteConversation(id)` | `delete_conversation(id)` | `DeleteConversationAsync(id)` | `deleteConversation(id)` |
 
-`resume` replaces `open`. First, the events `person` and `text` give all that was said: fill your page with them. Then `ask` continues. Without the setting, nothing new is kept: the list has only the conversations already there, and one that you resume no longer grows. The event `notKept` tells that an answer is not in the file: the disk is full, or another program continued the same conversation. Read [what a file contains](security.md#kept-conversations).
+`resume` replaces `open`. First, the events `person` and `text` give all that was said: fill your page with them. Then `ask` continues. Without the setting, nothing new is kept: the list has only the conversations already there, and one that you resume no longer grows. The event `notKept` tells that an answer is not in the file: the disk is full, another program continued the same conversation, or the person deleted it from a terminal. An action must not wait for `open`, `resume` or the deletion of the open conversation: they wait for the end of this action. Read [what a file contains](security.md#kept-conversations).
 
 ## Without an SDK
 
