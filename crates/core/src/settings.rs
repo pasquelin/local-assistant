@@ -41,6 +41,8 @@ pub struct LogSettings {
     pub enabled: bool,
     /// Adds the requests, the values and the answers.
     pub exchanges: bool,
+    /// Keeps, in another file, all that the local model reads and writes, to train it.
+    pub training: bool,
 }
 
 /// Format of an online service.

@@ -72,6 +72,7 @@ pub fn open_talk(config: &Config, model: &ModelCard) -> anyhow::Result<Box<dyn T
         file,
         lora,
         settings.conversation.context_tokens,
+        config.log.training(&model.sha256),
     )?))
 }
 

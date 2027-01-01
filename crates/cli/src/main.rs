@@ -192,7 +192,7 @@ async fn run() -> anyhow::Result<()> {
     );
     let mut config = config::Config::read(&command.common, is_served)?;
     if matches!(command.action, None | Some(Action::Acp { .. })) {
-        if let Some(warning) = config.log.warning() {
+        for warning in config.log.warnings() {
             eprintln!("{warning}");
         }
         let version = env!("CARGO_PKG_VERSION");
