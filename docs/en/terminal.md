@@ -6,9 +6,18 @@ The terminal tries the assistant without an application. It uses the same engine
 
 ## Install
 
-Each [release](https://github.com/pasquelin/local-assistant/releases) gives the program for macOS 13.3 or later with Apple silicon, the TypeScript SDK, and their SHA-256 in `SHA256SUMS`. The program has no Apple signature: an application that ships it signs it with its own certificate.
+Each [release](https://github.com/pasquelin/local-assistant/releases) gives the program of each system, the TypeScript SDK, and their SHA-256 in `SHA256SUMS`:
 
-To build it, you need [Rust](https://rustup.rs), CMake and a C++ compiler.
+| System | Oldest version | Graphics card |
+|---|---|---|
+| macOS, Apple silicon | 13.3 | Metal |
+| Windows, x64 | 11 | Vulkan |
+| Linux, x64 | The libraries of Ubuntu 24.04 (glibc 2.39) | Vulkan |
+
+- On Windows and Linux, keep the files of the archive together. The program takes the library made for the processor, and the graphics card if its driver knows Vulkan. Without one, or if its memory is too small, it computes with the processor, more slowly.
+- The program has no signature: an application that ships it signs it with its own certificate. Windows and macOS can show a warning for a program that a person downloads alone.
+
+To build it, you need [Rust](https://rustup.rs), CMake and a C++ compiler. On Windows and Linux, this simple build uses only the processor, which must know AVX2: [`scripts/package.sh`](../../scripts/package.sh) builds the one of a release, with the Vulkan SDK.
 
 ```bash
 cargo build --release

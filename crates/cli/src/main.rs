@@ -103,6 +103,9 @@ enum Action {
     Bench {
         /// Sets to run. All by default
         sets: Vec<String>,
+        /// Runs only the first requests of each set
+        #[arg(long, value_name = "NUMBER")]
+        first: Option<usize>,
         /// Shows the conversation of each failure
         #[arg(long)]
         details: bool,
@@ -222,7 +225,11 @@ async fn run() -> anyhow::Result<()> {
                 Some(Action::Conversations { action }) => terminal::conversations(&config, action),
                 Some(Action::Online { action }) => terminal::online(&config, action),
                 Some(Action::Settings) => terminal::settings(&config),
-                Some(Action::Bench { sets, details }) => bench::run(&config, &sets, details),
+                Some(Action::Bench {
+                    sets,
+                    first,
+                    details,
+                }) => bench::run(&config, &sets, first, details),
                 Some(Action::Acp { .. } | Action::Page { .. }) => Ok(()),
             })
             .await?

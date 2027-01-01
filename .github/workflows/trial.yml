@@ -1,0 +1,29 @@
+name: trial
+
+# Builds and uses the files of a release, without publishing them.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .cargo/**
+      - .github/workflows/build.yml
+      - .github/workflows/trial.yml
+      - Cargo.lock
+      - crates/cli/**
+      - crates/models/**
+      - scripts/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: trial-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    uses: ./.github/workflows/build.yml
+    with:
+      version: trial
+      # The program of macOS is tried on the computer of a developer: its machines are rare here.
+      systems: '["ubuntu-24.04", "windows-latest"]'

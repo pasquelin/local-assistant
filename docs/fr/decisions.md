@@ -41,6 +41,6 @@ Chaque ligne donne une recommandation. Aucune n'est encore acceptée.
 
 ## Risques à lever par un essai
 
-Les premiers essais ont réussi : voir les [essais techniques](trials.md). Ces risques restent :
+Les premiers essais ont réussi : voir les [essais techniques](trials.md). Ce risque reste :
 
-1. Le programme sur Windows et Linux.
+1. La vitesse sur un vrai ordinateur Windows ou Linux avec une carte graphique.

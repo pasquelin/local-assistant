@@ -122,3 +122,17 @@ La vitesse est mesurée avec le même llama.cpp, construit pour WebAssembly (mé
 - Aucun vrai navigateur n'est mesuré. Les fils exigent aussi que le site envoie deux en-têtes particuliers (COOP et COEP).
 
 Refais l'essai quand un modèle de moins de 1 Go réussit les demandes de réglage.
+
+## 7. Windows et Linux
+
+**Résultat : réussi, avec le processeur seul.** GitHub construit l'archive de chaque système. Une machine neuve, sans outil de développement ajouté, l'ouvre ensuite et répond aux 4 premières demandes anglaises de réglage avec les modèles par défaut.
+
+| Système | Processeur | Justes | Premier texte | Réponse entière | Archive |
+|---|---|---|---|---|---|
+| Windows Server 2025, x64 | AMD EPYC 7763, 4 fils | 4 sur 4 | 83 s | 91 s | 29 Mo |
+| Ubuntu 24.04, x64 | Intel Xeon 6975P-C, 4 fils | 4 sur 4 | 80 s | 82 s | 36 Mo |
+
+- Ces machines n'ont pas de carte graphique. Cette vitesse est trop faible pour un usage quotidien : sans carte, préfère un modèle en ligne.
+- Les tests du moteur et de tous les SDK réussissent sur les deux systèmes.
+- Chaque version refait cet essai, et n'est pas publiée avec moins de 3 réponses justes sur 4.
+- Reste à essayer : un vrai ordinateur Windows, et une carte graphique avec Vulkan sur les deux systèmes.

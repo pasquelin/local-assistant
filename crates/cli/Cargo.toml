@@ -45,6 +45,9 @@ tokio-tungstenite = { version = "0.30.0", default-features = false, features = [
 url = "2.5.9"
 uuid = { version = "1", features = ["v4"] }
 
+[features]
+backends = ["local-assistant-models/backends"]
+
 [dev-dependencies]
 tempfile.workspace = true
 

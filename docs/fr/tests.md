@@ -33,7 +33,7 @@ Chaque langue a ses propres jeux. Les jeux d'une application restent dans son d�
 
 ## Ce que chaque mesure écrit
 
-`local-assistant bench` écrit la justesse, le nombre d'étapes, le temps médian avant le premier texte, le temps médian de la réponse et le temps d'ouverture.
+`local-assistant bench` écrit la justesse, le nombre d'étapes, le temps médian avant le premier texte, le temps médian de la réponse et le temps d'ouverture. Il nomme d'abord les cartes graphiques trouvées, ou sinon le processeur. `--first 4` lance seulement les quatre premières demandes de chaque jeu.
 Une demande est juste si l'action attendue est exécutée, avec les valeurs attendues, et si rien d'autre ne change.
 Une durée se mesure sur un ordinateur au repos.
 

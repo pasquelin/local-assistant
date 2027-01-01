@@ -4,7 +4,7 @@
 
 ### A local AI assistant to put inside your application. It finds the right action, asks for approval, then does the work.
 
-[![Status](https://img.shields.io/badge/status-macOS%20first%20version-d97757)](docs/en/decisions.md)
+[![Status](https://img.shields.io/badge/status-first%20version-d97757)](docs/en/decisions.md)
 [![Docs](https://github.com/pasquelin/local-assistant/actions/workflows/docs.yml/badge.svg?branch=main)](https://github.com/pasquelin/local-assistant/actions/workflows/docs.yml)
 [![Rust](https://img.shields.io/badge/engine-Rust-b7410e?logo=rust&logoColor=white)](https://www.rust-lang.org)
 [![MCP](https://img.shields.io/badge/MCP-client%20%2B%20server-2b2d30)](docs/en/mcp.md)
@@ -18,7 +18,7 @@
 
 ---
 
-> **Status: first version, on macOS with Apple silicon.** The engine, the terminal and the SDKs for TypeScript, Rust, Python, C#, Java and Kotlin work, each with an example. [Take the program or build it](docs/en/terminal.md#install). An online model is possible. Windows and Linux come later.
+> **Status: first version, tried on macOS with Apple silicon.** The engine, the terminal and the SDKs for TypeScript, Rust, Python, C#, Java and Kotlin work, each with an example. [Take the program or build it](docs/en/terminal.md#install). An online model is possible. The Windows and Linux programs pass the same tests, but [nobody has tried them with a graphics card yet](docs/en/trials.md#7-windows-and-linux).
 
 ## What it does
 

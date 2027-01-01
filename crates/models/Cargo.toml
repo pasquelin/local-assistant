@@ -9,7 +9,8 @@ publish.workspace = true
 
 [dependencies]
 # The published 0.1.161 does not know EmbeddingGemma 2 yet.
-llama-cpp-2 = { git = "https://github.com/utilityai/llama-cpp-rs", rev = "6edb00fcd64aae49e81687e9f1b3e8634a403e38" }
+# Without OpenMP: the person would have to install its library.
+llama-cpp-2 = { git = "https://github.com/utilityai/llama-cpp-rs", rev = "6edb00fcd64aae49e81687e9f1b3e8634a403e38", default-features = false, features = ["common"] }
 local-assistant-core.workspace = true
 minijinja = { version = "3", features = ["json", "loop_controls", "preserve_order", "serde"] }
 minijinja-contrib = { version = "3", features = ["pycompat"] }
@@ -22,7 +23,12 @@ tokio = { version = "1", features = ["macros", "net", "rt", "time"] }
 ureq = "3"
 
 [target.'cfg(target_os = "macos")'.dependencies]
-llama-cpp-2 = { git = "https://github.com/utilityai/llama-cpp-rs", rev = "6edb00fcd64aae49e81687e9f1b3e8634a403e38", features = ["metal"] }
+llama-cpp-2 = { git = "https://github.com/utilityai/llama-cpp-rs", rev = "6edb00fcd64aae49e81687e9f1b3e8634a403e38", default-features = false, features = ["metal"] }
+
+[features]
+# For a release on Windows or Linux: one library per kind of processor, and one for the graphics card,
+# in the folder `backends` beside the program. Needs the Vulkan SDK.
+backends = ["llama-cpp-2/dynamic-backends", "llama-cpp-2/vulkan"]
 
 [dev-dependencies]
 tempfile.workspace = true

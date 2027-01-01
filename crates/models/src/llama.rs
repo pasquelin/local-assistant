@@ -4,21 +4,23 @@ use std::{
     num::NonZeroU32,
     path::{Path, PathBuf},
     sync::{
-        Arc, Mutex, OnceLock,
+        Arc, Mutex, MutexGuard, OnceLock, PoisonError,
         mpsc::{self, Receiver, Sender},
     },
     thread::{self, JoinHandle},
 };
 
 use llama_cpp_2::{
+    LlamaBackendDeviceType,
     context::{
         LlamaContext,
         params::{LlamaContextParams, LlamaPoolingType},
         session::{LlamaStateSeqFlags, SeqState},
     },
+    list_llama_ggml_backend_devices,
     llama_backend::{LlamaBackend, LlamaBackendBuilder},
     llama_batch::LlamaBatch,
-    model::{LlamaModel, params::LlamaModelParams},
+    model::{LlamaLoraAdapter, LlamaModel, params::LlamaModelParams},
     sampling::LlamaSampler,
     token::LlamaToken,
     token_type::LlamaTokenAttr,
@@ -56,13 +58,30 @@ fn backend() -> Result<&'static LlamaBackend, ModelError> {
     static BACKEND: OnceLock<Result<LlamaBackend, String>> = OnceLock::new();
     BACKEND
         .get_or_init(|| {
-            LlamaBackendBuilder::default()
-                .with_void_logging(true)
-                .init()
-                .map_err(|error| error.to_string())
+            let builder = LlamaBackendBuilder::default().with_void_logging(true);
+            #[cfg(feature = "backends")]
+            let builder = {
+                let program = std::env::current_exe().map_err(|error| error.to_string())?;
+                builder.with_dynamic_backends_dir(program.with_file_name("backends"))
+            };
+            builder.init().map_err(|error| error.to_string())
         })
         .as_ref()
         .map_err(failure)
+}
+
+/// The graphics cards of this computer, or else its processor.
+pub fn hardware() -> Result<Vec<String>, ModelError> {
+    let devices = list_llama_ggml_backend_devices(backend()?);
+    let (cards, others): (Vec<_>, Vec<_>) = devices.into_iter().partition(|device| {
+        use LlamaBackendDeviceType::{Gpu, IntegratedGpu};
+        matches!(device.device_type, Gpu | IntegratedGpu)
+    });
+    let own = if cards.is_empty() { others } else { cards };
+    Ok(own
+        .into_iter()
+        .map(|device| format!("{}: {}", device.backend, device.description))
+        .collect())
 }
 
 /// A model in its thread. The thread stops, and frees the memory, when the handle closes.
@@ -120,10 +139,51 @@ fn wait<R>(answers: &Receiver<Result<R, ModelError>>) -> Result<R, ModelError> {
     answers.recv().map_err(|_| closed())?
 }
 
-fn open(file: &Path) -> Result<LlamaModel, ModelError> {
-    let params = LlamaModelParams::default().with_n_gpu_layers(ALL_LAYERS);
-    LlamaModel::load_from_file(backend()?, file, &params)
-        .map_err(|error| failure(format!("{} does not open: {error}", file.display())))
+/// A model, its LoRA with its strength, and the guard of the card.
+type Opened = (
+    LlamaModel,
+    Option<(LlamaLoraAdapter, f32)>,
+    Option<MutexGuard<'static, ()>>,
+);
+
+/// Opens a model that must have room for its LoRA and this context. Keep the guard until the context exists:
+/// another model that opens at the same time could take its memory on the card.
+fn open(
+    file: &Path,
+    lora: Option<&LoraFile>,
+    context: impl Fn() -> LlamaContextParams,
+) -> Result<Opened, ModelError> {
+    static CARD: Mutex<()> = Mutex::new(());
+    let backend = backend()?;
+    let load = |params: LlamaModelParams| {
+        let mut model = LlamaModel::load_from_file(backend, file, &params)
+            .map_err(|error| failure(format!("{} does not open: {error}", file.display())))?;
+        let lora = lora
+            .map(|lora| {
+                Ok((
+                    model.lora_adapter_init(&lora.path).map_err(failure)?,
+                    lora.scale,
+                ))
+            })
+            .transpose()?;
+        Ok::<_, ModelError>((model, lora))
+    };
+    let on_card = LlamaModelParams::default().with_n_gpu_layers(ALL_LAYERS);
+    if !cfg!(feature = "backends") {
+        let (model, lora) = load(on_card)?;
+        return Ok((model, lora, None));
+    }
+    let guard = CARD.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Ok((model, lora)) = load(on_card)
+        && model.new_context(backend, context()).is_ok()
+    {
+        return Ok((model, lora, Some(guard)));
+    }
+    // The memory of the card is too small: only the processor computes. Without layers on the card,
+    // llama.cpp would still reserve memory there.
+    let without_card = LlamaModelParams::default().with_devices(backend, &[]);
+    let (model, lora) = load(without_card.map_err(failure)?)?;
+    Ok((model, lora, None))
 }
 
 /// The marks of this model that have one of these attributes.
@@ -198,19 +258,14 @@ pub struct LlamaTalk {
 impl LlamaTalk {
     pub fn open(file: PathBuf, lora: Option<LoraFile>, context: u32) -> Result<Self, ModelError> {
         let (worker, opened) = Worker::start(move |jobs, ready| {
-            let mut model = open(&file)?;
-            let mut lora = lora
-                .map(|lora| {
-                    let adapter = model.lora_adapter_init(&lora.path);
-                    adapter
-                        .map(|adapter| (adapter, lora.scale))
-                        .map_err(failure)
-                })
-                .transpose()?;
-            let params = LlamaContextParams::default()
-                .with_n_ctx(NonZeroU32::new(context))
-                .with_n_batch(BATCH);
-            let mut context = model.new_context(backend()?, params).map_err(failure)?;
+            let params = || {
+                LlamaContextParams::default()
+                    .with_n_ctx(NonZeroU32::new(context))
+                    .with_n_batch(BATCH)
+            };
+            let (model, mut lora, card) = open(&file, lora.as_ref(), params)?;
+            let mut context = model.new_context(backend()?, params()).map_err(failure)?;
+            drop(card);
             if let Some((adapter, scale)) = &mut lora {
                 context.lora_adapter_set(adapter, *scale).map_err(failure)?;
             }
@@ -455,16 +510,19 @@ fn pooled_worker(
     pooling: LlamaPoolingType,
 ) -> (Worker<Pooled>, Receiver<Result<RankParts, ModelError>>) {
     Worker::start(move |jobs: Receiver<Pooled>, ready| {
-        let model = open(&file)?;
-        let params = LlamaContextParams::default()
-            .with_n_ctx(NonZeroU32::new(BATCH))
-            .with_n_batch(BATCH)
-            .with_n_ubatch(BATCH)
-            .with_n_seq_max(TOGETHER as u32)
-            .with_kv_unified(true)
-            .with_embeddings(true)
-            .with_pooling_type(pooling);
-        let mut context = model.new_context(backend()?, params).map_err(failure)?;
+        let params = || {
+            LlamaContextParams::default()
+                .with_n_ctx(NonZeroU32::new(BATCH))
+                .with_n_batch(BATCH)
+                .with_n_ubatch(BATCH)
+                .with_n_seq_max(TOGETHER as u32)
+                .with_kv_unified(true)
+                .with_embeddings(true)
+                .with_pooling_type(pooling)
+        };
+        let (model, _, card) = open(&file, None, params)?;
+        let mut context = model.new_context(backend()?, params()).map_err(failure)?;
+        drop(card);
         let format = model.meta_val_str("tokenizer.chat_template.rerank").ok();
         let marks = marks_of(
             &model,

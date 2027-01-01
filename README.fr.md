@@ -4,7 +4,7 @@
 
 ### Un assistant IA local à mettre dans ton application. Il trouve la bonne action, demande l'accord, puis fait le travail.
 
-[![État](https://img.shields.io/badge/%C3%A9tat-premi%C3%A8re%20version%20macOS-d97757)](docs/fr/decisions.md)
+[![État](https://img.shields.io/badge/%C3%A9tat-premi%C3%A8re%20version-d97757)](docs/fr/decisions.md)
 [![Documents](https://github.com/pasquelin/local-assistant/actions/workflows/docs.yml/badge.svg?branch=main)](https://github.com/pasquelin/local-assistant/actions/workflows/docs.yml)
 [![Rust](https://img.shields.io/badge/engine-Rust-b7410e?logo=rust&logoColor=white)](https://www.rust-lang.org)
 [![MCP](https://img.shields.io/badge/MCP-client%20%2B%20serveur-2b2d30)](docs/fr/mcp.md)
@@ -18,7 +18,7 @@
 
 ---
 
-> **État : première version, sur macOS avec une puce Apple.** Le moteur, le terminal et les SDK pour TypeScript, Rust, Python, C#, Java et Kotlin fonctionnent, chacun avec un exemple. [Prends le programme ou construis-le](docs/fr/terminal.md#installer). Un modèle en ligne est possible. Windows et Linux viennent plus tard.
+> **État : première version, essayée sur macOS avec une puce Apple.** Le moteur, le terminal et les SDK pour TypeScript, Rust, Python, C#, Java et Kotlin fonctionnent, chacun avec un exemple. [Prends le programme ou construis-le](docs/fr/terminal.md#installer). Un modèle en ligne est possible. Les programmes Windows et Linux réussissent les mêmes tests, mais [personne ne les a encore essayés avec une carte graphique](docs/fr/trials.md#7-windows-et-linux).
 
 ## Ce qu'il fait
 
