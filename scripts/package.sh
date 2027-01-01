@@ -13,7 +13,7 @@ Darwin)
   cp "$target/release/local-assistant" program/
   ;;
 Linux)
-  system=linux-x64
+  case $(uname -m) in aarch64) system=linux-arm64 ;; *) system=linux-x64 ;; esac
   # An RPATH, and not a RUNPATH: the libraries also find each other.
   RUSTFLAGS='-C link-arg=-Wl,--disable-new-dtags,-rpath,$ORIGIN/lib' \
     cargo build --release --locked -p local-assistant --features backends
