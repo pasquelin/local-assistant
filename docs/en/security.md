@@ -27,11 +27,29 @@ The assistant has no rights of its own. It acts with the session of the person. 
 
 ## Online model
 
-- It is off by default. The application must allow it, then the person turns it on.
-- The warning names the service and says what leaves: the request, the data read and the answers.
+- It is off by default. The application must allow it, then the person accepts it after a warning.
+- The warning names the service and says what leaves: the request, the data read and the answers. The actions found for the request leave too; the full catalogue never does.
+- The agreement is for one application and one address. Another address asks again. The file `online.json`, near the settings, keeps the agreements.
+- To withdraw it: `local-assistant online refuse APPLICATION`. It acts at once, even during a conversation. A key that no longer serves is erased.
+- The address starts with `https`, except on this computer. A service that sends to another address is refused: it would receive the key. For a service on this computer, no proxy is used.
 - The interface always shows that an online model is in use.
 - The assistant never goes from local to online by itself, even after a failure.
 - The key stays in the protected storage of the system. It never goes to a page or to the log.
+
+## Kept conversations
+
+- Nothing is kept by default. The setting `conversation.keep` allows it.
+- A file contains all the exchange, with the data read in the application. It is not encrypted: the session of the computer protects it. Only the user of this session can read it.
+- An application receives only its own conversations. It gives its name itself: this separates the lists, it does not stop another program of the same person.
+- `local-assistant conversations delete ID` deletes a file at once.
+- A conversation begun with a local model can continue with an online model, after the agreement. The former exchange then leaves the computer too.
+
+## Log
+
+- The log is off by default. It never leaves the computer.
+- It contains the names of the actions and of the MCP servers, the times and the results. It contains no request, no value, no answer, no error text and no key.
+- `log.exchanges` adds the requests, the values, the answers and the error texts. Personal data then stays in the file. The program shows a warning at each start.
+- Only the user of the session can read the file. To erase it, delete `log.jsonl` and `log.old.jsonl`.
 
 ## Local service
 

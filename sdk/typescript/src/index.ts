@@ -15,11 +15,24 @@ import {
   ndJsonStream,
 } from '@agentclientprotocol/sdk'
 
-import type { Approval, AssistantEvent, Json, McpServer, Model, Options, Progress, Question, Values } from './types.ts'
+import type {
+  Approval,
+  AssistantEvent,
+  Conversation,
+  Json,
+  McpServer,
+  Model,
+  OnlineWarning,
+  Options,
+  Progress,
+  Question,
+  Values,
+} from './types.ts'
 
 export type * from './types.ts'
 
 const APPLICATION = 'local-assistant/application'
+const NAME = 'local-assistant/name'
 const APPROVAL = 'local-assistant/approval'
 const QUESTIONS = 'local-assistant/questions'
 const PROBLEMS = 'local-assistant/problems'
@@ -38,6 +51,16 @@ export class MissingModels extends Error {
   }
 }
 
+/** The person did not agree to use the online model: show `warning.text`, then call `acceptOnline`. */
+export class OnlineNotAccepted extends Error {
+  readonly warning: OnlineWarning
+  constructor(warning: OnlineWarning) {
+    super(`the online model is not accepted: ${warning.address}`)
+    this.name = 'OnlineNotAccepted'
+    this.warning = warning
+  }
+}
+
 const isObject = (value: unknown): value is { [name: string]: unknown } =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
@@ -46,9 +69,11 @@ const parsed = <T>(params: unknown): T => params as T
 /** The kit says only "Invalid params": the reason of the program is in the data. */
 const explained = <T>(answer: Promise<T>): Promise<T> =>
   answer.catch((error: unknown) => {
-    throw error instanceof RequestError && typeof error.data === 'string'
-      ? new Error(error.data, { cause: error })
-      : error
+    if (!(error instanceof RequestError)) throw error
+    const { data } = error
+    if (typeof data === 'string') throw new Error(data, { cause: error })
+    if (isObject(data) && isObject(data.onlineModel)) throw new OnlineNotAccepted(data.onlineModel as OnlineWarning)
+    throw error
   })
 
 const serverOf = (server: McpServer): ServerMessage => {
@@ -102,6 +127,12 @@ export class LocalAssistant {
       .onNotification('_local-assistant/forgotten', parsed<{ count: number }>, ({ params }) =>
         assistant.#told(() => options.onEvent?.({ type: 'forgotten', count: params.count })),
       )
+      .onNotification('_local-assistant/not-kept', parsed<{ reason: string }>, ({ params }) =>
+        assistant.#told(() => options.onEvent?.({ type: 'notKept', reason: params.reason })),
+      )
+      .onNotification('_local-assistant/online', parsed<{ address: string; model: string }>, ({ params }) =>
+        assistant.#told(() => options.onEvent?.({ type: 'online', address: params.address, model: params.model })),
+      )
       .connect(ndJsonStream(Writable.toWeb(child.stdin), Readable.toWeb(child.stdout)))
     assistant = new LocalAssistant(options, child, link)
     // A program that stopped cannot receive the answer of a card.
@@ -123,29 +154,38 @@ export class LocalAssistant {
   }
 
   /**
-   * Opens the models, and starts an empty conversation. Throws `MissingModels` if one is absent.
+   * Opens the models, and starts an empty conversation. Throws `MissingModels` if one is absent,
+   * and `OnlineNotAccepted` if the person must agree first.
    * Gives the MCP servers that do not answer: the others work.
    */
   async open(): Promise<string[]> {
-    const { application, mcpServers = [] } = this.#options
-    // The program stops the former request: its card must not stay.
-    this.#turn.abort()
-    try {
-      this.#session = await explained(
-        this.#link.agent.request(methods.agent.session.new, {
-          cwd: process.cwd(),
-          mcpServers: mcpServers.map(serverOf),
-          _meta: { [APPLICATION]: application },
-        }),
-      )
-      const problems = this.#session._meta?.[PROBLEMS]
-      return Array.isArray(problems) ? problems.map(String) : []
-    } catch (error) {
-      if (error instanceof RequestError && isObject(error.data) && Array.isArray(error.data.missingModels)) {
-        throw new MissingModels(error.data.missingModels)
-      }
-      throw error
+    return this.#open()
+  }
+
+  /**
+   * Continues a kept conversation, as `open`. All that was said arrives first in `onEvent`,
+   * with the events `person` and `text`.
+   */
+  async resume(conversation: string): Promise<string[]> {
+    return this.#open(conversation)
+  }
+
+  /** The kept conversations of this application, the most recent first. */
+  async conversations(): Promise<Conversation[]> {
+    const { sessions } = await explained(
+      this.#link.agent.request(methods.agent.session.list, { _meta: { [NAME]: this.#options.application.name } }),
+    )
+    return sessions.map(({ sessionId: id, title, updatedAt }) => ({ id, title: title ?? '', changed: updatedAt ?? '' }))
+  }
+
+  /** Deletes the file. The conversation closes if it is open. */
+  async deleteConversation(id: string): Promise<void> {
+    if (this.#session?.sessionId === id) {
+      const stopping = this.stop()
+      this.#session = null
+      await stopping
     }
+    await explained(this.#link.agent.request(methods.agent.session.delete, { sessionId: id }))
   }
 
   /** Answers a request. The text arrives piece by piece in `onEvent`. */
@@ -204,7 +244,20 @@ export class LocalAssistant {
     return this.#models('remove', { id })
   }
 
-  /** Stops the program: the conversation is erased and the memory is free. */
+  /**
+   * The person agreed to send the conversation to this address, the one of `OnlineNotAccepted`.
+   * The key goes to the protected storage of the system. Without a key, the present one stays.
+   */
+  async acceptOnline(address: string, key?: string): Promise<void> {
+    await this.#online('accept', { address, key })
+  }
+
+  /** Nothing leaves the computer any more. Open again if the conversation used the online model. */
+  async refuseOnline(): Promise<void> {
+    await this.#online('refuse', {})
+  }
+
+  /** Stops the program: the memory is free, and a conversation that is not kept is erased. */
   async close(): Promise<void> {
     this.#turn.abort()
     this.#link.close()
@@ -214,6 +267,39 @@ export class LocalAssistant {
     const kill = setTimeout(() => this.#child.kill('SIGKILL'), CLOSE_TIME)
     await ended
     clearTimeout(kill)
+  }
+
+  async #open(conversation?: string): Promise<string[]> {
+    const { application, mcpServers = [] } = this.#options
+    // Its card must not stay. Told to the program too: if it refuses this opening, the request would continue.
+    await this.stop()
+    const request = {
+      cwd: process.cwd(),
+      mcpServers: mcpServers.map(serverOf),
+      _meta: { [APPLICATION]: application },
+    }
+    try {
+      const { agent } = this.#link
+      this.#session = await explained<NewSessionResponse>(
+        conversation === undefined
+          ? agent.request(methods.agent.session.new, request)
+          : agent
+              .request(methods.agent.session.load, { ...request, sessionId: conversation })
+              .then(opened => ({ ...opened, sessionId: conversation })),
+      )
+      const problems = this.#session._meta?.[PROBLEMS]
+      return Array.isArray(problems) ? problems.map(String) : []
+    } catch (error) {
+      if (error instanceof RequestError && isObject(error.data) && Array.isArray(error.data.missingModels)) {
+        throw new MissingModels(error.data.missingModels)
+      }
+      throw error
+    }
+  }
+
+  async #online(command: string, params: { address?: string; key?: string }): Promise<void> {
+    const application = this.#options.application.name
+    await explained(this.#link.agent.request(`_local-assistant/online/${command}`, { application, ...params }))
   }
 
   async #models(command: string, params: { id?: string }): Promise<Model[]> {
@@ -317,6 +403,8 @@ const eventOf = (update: SessionUpdate): AssistantEvent | null => {
   switch (update.sessionUpdate) {
     case 'agent_message_chunk':
       return update.content.type === 'text' ? { type: 'text', text: update.content.text } : null
+    case 'user_message_chunk':
+      return update.content.type === 'text' ? { type: 'person', text: update.content.text } : null
     case 'tool_call': {
       const input = isObject(update.rawInput) ? update.rawInput : {}
       return {

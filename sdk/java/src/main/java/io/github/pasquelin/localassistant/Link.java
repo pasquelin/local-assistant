@@ -114,14 +114,19 @@ final class Link {
     }
 
     private static AssistantException errorOf(JsonElement error) {
-        var missing = at(at(error, "data"), "missingModels");
-        if (missing != null) {
-            try {
+        var data = at(error, "data");
+        var missing = at(data, "missingModels");
+        var online = at(data, "onlineModel");
+        try {
+            if (missing != null) {
                 return new MissingModelsException(models(missing));
-            } catch (JsonParseException unknown) {
-                // A newer program: the request must still end.
-                return new AssistantException("missing models: " + missing, unknown);
             }
+            if (online != null) {
+                return new OnlineNotAcceptedException(GSON.fromJson(online, OnlineWarning.class));
+            }
+        } catch (JsonParseException unknown) {
+            // A newer program: the request must still end.
+            return new AssistantException(data.toString(), unknown);
         }
         var reason = text(error, "data");
         return new AssistantException(reason != null ? reason : text(error, "message"));

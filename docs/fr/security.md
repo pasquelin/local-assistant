@@ -27,11 +27,29 @@ L'assistant n'a aucun droit propre. Il agit avec la session de la personne. L'ap
 
 ## Modèle en ligne
 
-- Il est éteint par défaut. L'application doit le permettre, puis la personne l'active.
-- L'avertissement nomme le service et dit ce qui part : la demande, les données lues et les réponses.
+- Il est éteint par défaut. L'application doit le permettre, puis la personne l'accepte après un avertissement.
+- L'avertissement nomme le service et dit ce qui part : la demande, les données lues et les réponses. Les actions trouvées pour la demande partent aussi ; le catalogue entier ne part jamais.
+- L'accord vaut pour une application et une adresse. Une autre adresse demande un nouvel accord. Le fichier `online.json`, près des réglages, garde les accords.
+- Pour le retirer : `local-assistant online refuse APPLICATION`. Cela agit tout de suite, même pendant une conversation. Une clé qui ne sert plus est effacée.
+- L'adresse commence par `https`, sauf sur cet ordinateur. Un service qui renvoie vers une autre adresse est refusé : elle recevrait la clé. Pour un service de cet ordinateur, aucun proxy n'est employé.
 - L'interface montre toujours qu'un modèle en ligne est employé.
 - L'assistant ne passe jamais seul du local au mode en ligne, même après un échec.
 - La clé reste dans le stockage protégé du système. Elle ne va jamais dans une page ni dans le journal.
+
+## Conversations gardées
+
+- Rien n'est gardé par défaut. Le réglage `conversation.keep` le permet.
+- Un fichier contient tout l'échange, avec les données lues dans l'application. Il n'est pas chiffré : la session de l'ordinateur le protège. Seul l'utilisateur de cette session peut le lire.
+- Une application reçoit seulement ses propres conversations. Elle donne elle-même son nom : cela sépare les listes, cela n'arrête pas un autre programme de la même personne.
+- `local-assistant conversations delete ID` efface un fichier tout de suite.
+- Une conversation commencée avec un modèle local peut continuer avec un modèle en ligne, après l'accord. L'ancien échange quitte alors aussi l'ordinateur.
+
+## Journal
+
+- Le journal est éteint par défaut. Il ne quitte jamais l'ordinateur.
+- Il contient les noms des actions et des serveurs MCP, les heures et les résultats. Il ne contient ni demande, ni valeur, ni réponse, ni texte d'erreur, ni clé.
+- `log.exchanges` ajoute les demandes, les valeurs, les réponses et les textes d'erreur. Des données personnelles restent alors dans le fichier. Le programme montre un avertissement à chaque départ.
+- Seul l'utilisateur de la session peut lire le fichier. Pour l'effacer, supprime `log.jsonl` et `log.old.jsonl`.
 
 ## Service local
 

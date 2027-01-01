@@ -128,6 +128,19 @@ class Model:
     bytes: int
     is_present: bool
     is_chosen: bool
+    online: str | None = None
+    """Service that receives the conversation. None: the model is on the computer."""
+
+
+@dataclass(frozen=True)
+class OnlineWarning:
+    """What the person must know before they agree to use an online model."""
+
+    address: str
+    model: str
+    text: str
+    has_key: bool
+    """A key is already in the protected storage of the system."""
 
 
 @dataclass(frozen=True)
@@ -166,7 +179,39 @@ class Forgotten:
     count: int
 
 
-Event: TypeAlias = Union[Text, Started, Ended, Forgotten]
+@dataclass(frozen=True)
+class NotKept:
+    """The last answer is not in the file of the conversation. Tell the person."""
+
+    reason: str
+
+
+@dataclass(frozen=True)
+class Person:
+    """A former request, while a kept conversation opens again."""
+
+    text: str
+
+
+@dataclass(frozen=True)
+class Conversation:
+    """A conversation that the person keeps on this computer."""
+
+    id: str
+    title: str
+    changed: str
+    """Date and time, ISO 8601."""
+
+
+@dataclass(frozen=True)
+class Online:
+    """The conversation leaves the computer for this request. Always show it."""
+
+    address: str
+    model: str
+
+
+Event: TypeAlias = Union[Text, Started, Ended, Forgotten, Online, Person, NotKept]
 Outcome: TypeAlias = Literal["done", "stopped", "too_long"]
 
 
@@ -209,3 +254,11 @@ class MissingModels(AssistantError):
     def __init__(self, models: list[Model]) -> None:
         super().__init__("missing models: " + ", ".join(model.id for model in models))
         self.models = models
+
+
+class OnlineNotAccepted(AssistantError):
+    """The person did not agree to use the online model: show `warning.text`, then call `accept_online`."""
+
+    def __init__(self, warning: OnlineWarning) -> None:
+        super().__init__(f"the online model is not accepted: {warning.address}")
+        self.warning = warning

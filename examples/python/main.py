@@ -18,6 +18,7 @@ from local_assistant import (
     Forgotten,
     Json,
     LocalAssistant,
+    Online,
     MissingModels,
     Model,
     Progress,
@@ -121,6 +122,8 @@ def on_event(event: Event) -> None:
             print("  not done")
         case Forgotten(count):
             print(f"({count} old messages are forgotten)")
+        case Online(address, model):
+            print(f"(online model: {model}, {address})")
 
 
 def on_progress(progress: Progress) -> None:

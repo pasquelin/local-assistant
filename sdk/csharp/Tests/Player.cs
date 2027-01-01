@@ -94,9 +94,12 @@ internal sealed class Player(JsonObject own) : IAssistantHost
         var (type, content) = update switch
         {
             AssistantEvent.Text text => ("text", new JsonObject { ["text"] = text.Value }),
+            AssistantEvent.NotKept own => ("notKept", Json(own)!.AsObject()),
+            AssistantEvent.Person person => ("person", new JsonObject { ["text"] = person.Value }),
             AssistantEvent.Started started => ("started", Json(started)!.AsObject()),
             AssistantEvent.Ended ended => ("ended", Json(ended)!.AsObject()),
             AssistantEvent.Forgotten forgotten => ("forgotten", Json(forgotten)!.AsObject()),
+            AssistantEvent.Online online => ("online", Json(online)!.AsObject()),
             _ => throw new NotSupportedException(),
         };
         if (content.ContainsKey("action") && content["action"] is null)
@@ -150,6 +153,15 @@ internal sealed class Player(JsonObject own) : IAssistantHost
                 case "open":
                     given = Json(await assistant.OpenAsync());
                     break;
+                case "resume":
+                    given = Json(await assistant.ResumeAsync(value));
+                    break;
+                case "conversations":
+                    given = Json(await assistant.GetConversationsAsync());
+                    break;
+                case "deleteConversation":
+                    await assistant.DeleteConversationAsync(value);
+                    break;
                 case "ask":
                     given = Json(await assistant.AskAsync(value));
                     break;
@@ -163,28 +175,38 @@ internal sealed class Player(JsonObject own) : IAssistantHost
                     await assistant.UseModelAsync(value);
                     break;
                 case "models":
-                    given = Json(await assistant.GetModelsAsync());
+                    given = Models(await assistant.GetModelsAsync());
                     break;
                 case "downloadModel":
-                    given = Json(await assistant.DownloadModelAsync(value));
+                    given = Models(await assistant.DownloadModelAsync(value));
                     break;
                 case "stopDownload":
                     assistant.StopDownload(value);
                     break;
                 case "removeModel":
-                    given = Json(await assistant.RemoveModelAsync(value));
+                    given = Models(await assistant.RemoveModelAsync(value));
+                    break;
+                case "acceptOnline":
+                    await assistant.AcceptOnlineAsync(value, step["key"]?.ToString());
+                    break;
+                case "refuseOnline":
+                    await assistant.RefuseOnlineAsync();
                     break;
                 default:
                     Check(false, $"unknown call {step["call"]}");
                     break;
             }
 
-            Check(step["fails"] is null && step["missing"] is null, $"{step["call"]}: must fail");
+            Check(step["fails"] is null && step["missing"] is null && step["online"] is null, $"{step["call"]}: must fail");
             Same(given, step["gives"]);
         }
         catch (MissingModelsException error)
         {
             Same(Json(error.Models.Select(model => model.Id)), step["missing"]);
+        }
+        catch (OnlineNotAcceptedException error)
+        {
+            Same(Json(error.Warning), step["online"]);
         }
         catch (AssistantException error)
         {
@@ -206,6 +228,18 @@ internal sealed class Player(JsonObject own) : IAssistantHost
         }
 
         return step["fails"] is { } reason ? throw new InvalidOperationException(reason.ToString()) : step["gives"];
+    }
+
+    /// <summary>A model of the computer has no service: the program then writes no field.</summary>
+    private static JsonNode? Models(IReadOnlyList<Model> models)
+    {
+        var all = Json(models);
+        foreach (var model in all!.AsArray().Where(model => model!["online"] is null))
+        {
+            model!.AsObject().Remove("online");
+        }
+
+        return all;
     }
 
     private void Same(JsonNode? given, JsonNode? expected) =>

@@ -13,7 +13,7 @@ use local_assistant_core::{
 use local_assistant_models::{Catalog, Store};
 use serde_json::{Value, json};
 
-use crate::Common;
+use crate::{Common, log::Log};
 
 #[derive(Clone)]
 pub struct Config {
@@ -22,8 +22,13 @@ pub struct Config {
     pub store: Store,
     pub settings_file: PathBuf,
     pub servers_file: PathBuf,
+    /// Online services that the person accepted.
+    pub agreements_file: PathBuf,
+    /// Conversations that the person keeps.
+    pub conversations: PathBuf,
     /// Vectors already computed.
     pub cache: PathBuf,
+    pub log: Log,
 }
 
 /// Content of a JSON file, or `None` if it does not exist.
@@ -50,7 +55,8 @@ fn option(text: &str) -> anyhow::Result<Value> {
 }
 
 impl Config {
-    pub fn read(common: &Common) -> anyhow::Result<Self> {
+    /// `is_served`: an application speaks to the program, even if it gives no settings.
+    pub fn read(common: &Common, is_served: bool) -> anyhow::Result<Self> {
         let folders =
             ProjectDirs::from("", "", "local-assistant").context("the home folder is unknown")?;
         let settings_file = folders.config_dir().join("settings.json");
@@ -62,6 +68,8 @@ impl Config {
                 read_json(Path::new(own))?.with_context(|| format!("{own} does not exist"))?
             };
             layers.push((Origin::Application, own));
+        } else if is_served {
+            layers.push((Origin::Application, json!({})));
         }
         if let Some(own) = read_json(&settings_file)? {
             layers.push((Origin::Person, own));
@@ -86,7 +94,10 @@ impl Config {
             catalog: Catalog::open(&folder)?,
             store: Store::new(folder),
             servers_file: folders.config_dir().join("mcp.json"),
+            agreements_file: folders.config_dir().join("online.json"),
+            conversations: folders.data_local_dir().join("conversations"),
             cache: folders.cache_dir().to_path_buf(),
+            log: Log::new(folders.data_local_dir(), layered.settings.log),
             settings_file,
             layered,
         })

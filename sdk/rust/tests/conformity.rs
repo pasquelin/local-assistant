@@ -10,8 +10,8 @@ use std::{
 };
 
 use local_assistant_sdk::{
-    Application, Approval, Error, Event, Host, LocalAssistant, McpServer, Options, Progress,
-    Question, Values,
+    Application, Approval, Error, Event, Host, LocalAssistant, McpServer, OnlineWarning, Options,
+    Progress, Question, Values,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -26,6 +26,8 @@ struct Call {
     gives: Value,
     fails: Option<String>,
     missing: Option<Vec<String>>,
+    online: Option<OnlineWarning>,
+    key: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -118,6 +120,12 @@ impl Player {
     async fn call(&self, assistant: &LocalAssistant<Self>, call: &Call) {
         let given = match call.call.as_str() {
             "open" => assistant.open().await.map(|own| json!(own)),
+            "resume" => assistant.resume(&call.with).await.map(|own| json!(own)),
+            "conversations" => assistant.conversations().await.map(|own| json!(own)),
+            "deleteConversation" => assistant
+                .delete_conversation(&call.with)
+                .await
+                .map(|()| Value::Null),
             "ask" => assistant.ask(&call.with).await.map(|own| json!(own)),
             "useModel" => assistant.use_model(&call.with).await.map(|()| Value::Null),
             "models" => assistant.models().await.map(|own| json!(own)),
@@ -129,6 +137,11 @@ impl Player {
                 .remove_model(&call.with)
                 .await
                 .map(|own| json!(own)),
+            "acceptOnline" => assistant
+                .accept_online(&call.with, call.key.as_deref())
+                .await
+                .map(|()| Value::Null),
+            "refuseOnline" => assistant.refuse_online().await.map(|()| Value::Null),
             "close" => {
                 assistant.close().await;
                 Ok(Value::Null)
@@ -147,8 +160,9 @@ impl Player {
             (Err(Error::MissingModels(models)), None, Some(missing)) => {
                 models.iter().map(|own| &own.id).eq(missing)
             }
+            (Err(Error::OnlineNotAccepted(own)), None, None) => call.online.as_ref() == Some(own),
             (Err(error), Some(reason), None) => error.to_string().contains(reason),
-            (Ok(given), None, None) => *given == call.gives,
+            (Ok(given), None, None) => call.online.is_none() && *given == call.gives,
             _ => false,
         };
         self.check(is_right, || {

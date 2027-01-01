@@ -1,14 +1,18 @@
 //! The loop between the person, the model and the application.
 use std::collections::HashMap;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::{
     application::Application,
     approval::{Approval, ApprovalReply},
     language::Language,
-    roles::{Call, End, Limits, Meaning, Message, ModelError, Rank, Reply, Stop, Talk, Transcript},
+    memory::Memory,
+    roles::{
+        Call, End, Limits, Meaning, Message, ModelError, OnlineUse, Rank, Reply, Stop, Talk,
+        Transcript,
+    },
     search::Search,
     settings::Settings,
     shown::{Shown, shown},
@@ -54,6 +58,8 @@ pub struct Step {
     content = "value"
 )]
 pub enum Event {
+    /// The conversation leaves the computer for this request.
+    Online(OnlineUse),
     /// Piece of the text for the person.
     Text(String),
     Started(Step),
@@ -104,6 +110,25 @@ pub struct SharedMeaning {
     pub documents: Box<dyn Meaning + Send>,
 }
 
+/// What the person wrote, or what the assistant answered.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "who", content = "text", rename_all = "camelCase")]
+pub enum Said {
+    Person(String),
+    Assistant(String),
+}
+
+/// All that a conversation needs to continue later.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Kept {
+    /// For the person: never forgotten, without the cards of the actions.
+    pub said: Vec<Said>,
+    /// For the model.
+    pub messages: Vec<Message>,
+    /// Identifiers really read.
+    pub memory: Memory,
+}
+
 pub struct Assistant {
     talk: Box<dyn Talk + Send>,
     tools: Toolbox,
@@ -115,6 +140,7 @@ pub struct Assistant {
     whole: String,
     /// A model answers. Not after a change of model that failed, nor after the end.
     is_open: bool,
+    said: Vec<Said>,
 }
 
 impl Assistant {
@@ -148,6 +174,7 @@ impl Assistant {
             request: 0,
             whole: String::new(),
             is_open: true,
+            said: Vec::new(),
         };
         assistant.transcript.rules = assistant.rules(language);
         assistant.transcript.tools = assistant.tools.cards();
@@ -166,8 +193,24 @@ impl Assistant {
 
     /// Starts a new conversation with the same models.
     pub fn clear(&mut self) -> Result<(), ModelError> {
+        self.resume(Kept::default())
+    }
+
+    pub fn kept(&self) -> Kept {
+        Kept {
+            said: self.said.clone(),
+            messages: self.transcript.messages.clone(),
+            memory: self.tools.memory().clone(),
+        }
+    }
+
+    /// Continues a former conversation. The actions already done then can be done again.
+    pub fn resume(&mut self, kept: Kept) -> Result<(), ModelError> {
         self.tools.clear();
-        self.transcript.messages.clear();
+        // Not learned again from the messages: a refused call names identifiers that nobody read.
+        self.tools.remember(kept.memory);
+        self.transcript.messages = kept.messages;
+        self.said = kept.said;
         self.request = 0;
         self.transcript.epoch += 1;
         self.talk.prepare(&self.transcript)
@@ -210,9 +253,22 @@ impl Assistant {
         host: &mut dyn Host,
         stop: &Stop,
     ) -> Result<String, AssistantError> {
+        self.said.push(Said::Person(request.to_string()));
         match self.answer(request, &mut Shown(host), stop) {
-            Ok(text) => Ok(shown(&text)),
+            Ok(text) => {
+                let text = shown(&text);
+                self.said.push(Said::Assistant(text.clone()));
+                Ok(text)
+            }
             Err(AssistantError::Stuck(problem)) => Err(AssistantError::Stuck(shown(&problem))),
+            Err(AssistantError::Model(ModelError::Refused)) => {
+                // Kept, this request would make the model refuse the next ones too.
+                self.transcript.messages.truncate(self.request);
+                self.transcript.epoch += 1;
+                // Their descriptions left with it.
+                self.tools.forget_cards();
+                Err(ModelError::Refused.into())
+            }
             Err(AssistantError::Model(ModelError::Other(problem))) => {
                 Err(ModelError::Other(shown(&problem)).into())
             }
@@ -226,12 +282,17 @@ impl Assistant {
         host: &mut dyn Host,
         stop: &Stop,
     ) -> Result<String, AssistantError> {
+        let online = self.talk.online();
+        let turn_tokens = online.as_ref().map(|online| online.turn_tokens);
+        if let Some(online) = online {
+            host.event(Event::Online(online));
+        }
         self.tools.begin(request);
         let message = self.message_of(request, host)?;
         self.request = self.transcript.messages.len();
         self.transcript.messages.push(Message::Person(message));
         let mut watch = Watch::default();
-        let mut tokens = self.settings.conversation.turn_tokens;
+        let mut tokens = turn_tokens.unwrap_or(self.settings.conversation.turn_tokens);
         let mut was_silent = false;
         loop {
             let reply = self.reply(tokens, host, stop)?;

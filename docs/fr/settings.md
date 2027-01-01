@@ -30,7 +30,7 @@ La personne ne peut alors pas le changer, et voit que l'application l'a verrouil
 
 | Réglage | Défaut | Effet |
 |---|---|---|
-| `models.conversation` | `qwen3.5-4b` | Modèle qui comprend et répond |
+| `models.conversation` | `qwen3.5-4b` | Modèle qui comprend et répond ; `online` prend le [modèle en ligne](#modèle-en-ligne) |
 | `models.meaning` | `embeddinggemma-2` | Modèle qui compare le sens ; `null` le retire |
 | `models.ranking` | `null` | Relecture des premières actions, par exemple avec `qwen3-reranker-0.6b` |
 | `models.folder` | Dossier de données de la personne | Où sont les fichiers |
@@ -83,8 +83,11 @@ Un fichier d'une autre empreinte est refusé et effacé. D'une autre taille, il 
 | `conversation.instructions` | Vide | Consignes ajoutées par l'application |
 | `conversation.maxCalls` | 12 | Appels d'outil permis pour une demande |
 | `conversation.toolAnswerLength` | 6 000 | Caractères d'une réponse d'outil sur une page |
+| `conversation.keep` | `false` | Garde chaque conversation dans un fichier de cet ordinateur |
 
-La conversation reste en mémoire. Elle est effacée quand le programme se ferme.
+Sans `conversation.keep`, la conversation reste en mémoire. Elle est effacée quand le programme se ferme.
+
+Avec `conversation.keep`, le fichier est écrit après chaque réponse. Il contient les demandes, les réponses et les données que l'assistant a lues. Lis [ce que contient ce fichier](security.md#conversations-gardées).
 
 ## Recherche
 
@@ -102,6 +105,35 @@ La conversation reste en mémoire. Elle est effacée quand le programme se ferme
 
 Une action dangereuse demande toujours l'accord. Aucun réglage ne le retire.
 
-## Prévu
+## Modèle en ligne
 
-Ces réglages n'existent pas encore : modèles en ligne (`online.*`), conversations gardées, journal.
+La conversation peut employer un service du réseau. La recherche reste sur l'ordinateur. Lis [ce qui part](security.md#modèle-en-ligne).
+
+| Réglage | Défaut | Effet |
+|---|---|---|
+| `online.allowed` | `false` | Permission. Avec une application, elle seule la donne |
+| `online.service` | `claude` | `claude`, ou `openai` pour OpenAI et les services qui emploient son format |
+| `online.address` | celle du service | Début de l'adresse, par exemple `https://models.example/v1`. `http` seulement pour cet ordinateur |
+| `online.model` | `claude-opus-5-6` | Nom du modèle chez ce service |
+| `online.turnTokens` | 16 000 | Texte écrit par le modèle pour une demande, réflexion comprise |
+
+Pour l'employer, mets `models.conversation` à `online`, ou écris `/model online`. La personne lit un avertissement, accepte, puis donne la clé. La clé n'est pas un réglage : le stockage protégé du système la garde.
+
+```bash
+local-assistant --set online.allowed=true --set models.conversation=online
+```
+
+## Journal
+
+| Réglage | Défaut | Effet |
+|---|---|---|
+| `log.enabled` | `false` | Écrit ce qui s'est passé dans un fichier de cet ordinateur |
+| `log.exchanges` | `false` | Ajoute les demandes, les valeurs et les réponses |
+
+```json
+{ "log": { "enabled": true } }
+```
+
+Chaque ligne est un objet JSON avec son heure. Elle dit le départ du programme, chaque action et son résultat, chaque demande et sa fin, et un serveur MCP ou un modèle en échec. La commande `local-assistant settings` montre le chemin du fichier, après celui des réglages.
+
+Après 1 Mo, le fichier devient `log.old.jsonl` et remplace l'ancien : les lignes les plus vieilles partent d'abord. Lis [ce que contient le journal](security.md#journal).

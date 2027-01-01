@@ -13,7 +13,8 @@ anyhow = "1"
 clap = { version = "4", features = ["derive"] }
 directories = "6"
 inquire = "0.9"
-jiff = "1"
+jiff = { version = "1", features = ["serde"] }
+keyring = "4"
 local-assistant-core.workspace = true
 local-assistant-library = { path = "../library" }
 local-assistant-models.workspace = true

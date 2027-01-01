@@ -176,22 +176,63 @@ Les méthodes attendent le programme : ne les appelle pas depuis le fil d'une fe
 - Un champ absent de la réponse d'une carte garde sa valeur. Un champ sans valeur est refusé.
 - Une erreur de l'affichage est donnée à l'application, et n'arrête pas la demande.
 
+## Modèle en ligne
+
+L'application le permet avec le réglage `online.allowed`, et le choisit avec `models.conversation: "online"`. `open` échoue alors avec `OnlineNotAccepted`, comme pour un modèle absent :
+
+```ts
+try {
+  await assistant.open()
+} catch (error) {
+  if (!(error instanceof OnlineNotAccepted)) throw error
+  const { text, address, hasKey } = error.warning
+  // Montre le texte entier. Demande la clé seulement si hasKey est faux.
+  const key = await askPerson(text, hasKey)
+  await assistant.acceptOnline(address, key)
+  await assistant.open()
+}
+```
+
+Lis la clé dans une fenêtre du système ou dans le programme principal, jamais dans une page web. Ne la garde pas : le moteur la met dans le stockage protégé. À chaque demande, l'événement `online` nomme le service : montre-le toujours. `refuseOnline` retire l'accord.
+
+Les noms suivent le langage : `accept_online` en Rust et en Python, `AcceptOnlineAsync` en C#, `acceptOnline` en Java et en Kotlin.
+
+## Conversations gardées
+
+Avec le réglage `conversation.keep`, le moteur garde chaque conversation sur cet ordinateur. Chaque SDK liste, continue et efface celles de l'application :
+
+| TypeScript | Rust, Python | C# | Java, Kotlin |
+|---|---|---|---|
+| `conversations()` | `conversations()` | `GetConversationsAsync()` | `conversations()` |
+| `resume(id)` | `resume(id)` | `ResumeAsync(id)` | `resume(id)` |
+| `deleteConversation(id)` | `delete_conversation(id)` | `DeleteConversationAsync(id)` | `deleteConversation(id)` |
+
+`resume` remplace `open`. D'abord, les événements `person` et `text` donnent tout ce qui a été dit : remplis ta page avec eux. Ensuite, `ask` continue. Sans le réglage, rien de nouveau n'est gardé : la liste contient seulement les conversations déjà là, et celle que tu reprends ne grandit plus. L'événement `notKept` dit qu'une réponse n'est pas dans le fichier : le disque est plein, un autre programme a continué la même conversation, ou la personne l'a effacée depuis un terminal. Une action ne doit pas attendre `open`, `resume` ni l'effacement de la conversation ouverte : ils attendent la fin de cette action. Lis [ce que contient un fichier](security.md#conversations-gardées).
+
 ## Sans SDK
 
 | Message | Sens | Contenu |
 |---|---|---|
 | `session/new` | Vers le moteur | Application dans `_meta["local-assistant/application"]` ; serveurs MCP dans `mcpServers` |
+| `session/load` | Vers le moteur | Comme `session/new`, avec le `sessionId` d'une conversation gardée. L'ancien échange arrive avant la réponse |
+| `session/list` | Vers le moteur | Conversations gardées de l'application nommée dans `_meta["local-assistant/name"]` |
+| `session/delete` | Vers le moteur | Standard. Ferme la conversation si elle est ouverte |
 | `session/prompt`, `session/cancel` | Vers le moteur | Standard |
 | `session/set_config_option` | Vers le moteur | Option `model` : identifiant d'un modèle de conversation |
 | `_local-assistant/run` | Vers l'application | `sessionId`, `action`, `values`. Réponse : `text`, `isError` |
 | `elicitation/create` | Vers l'application | Carte ou formulaire de questions. La carte entière est dans `_meta["local-assistant/approval"]`, les questions dans `_meta["local-assistant/questions"]` |
 | `session/request_permission` | Vers l'application | Accord simple, si l'application n'a annoncé aucun formulaire |
+| `_local-assistant/not-kept` | Vers l'application | `reason` : la dernière réponse n'est pas dans le fichier de la conversation |
 | `_local-assistant/forgotten` | Vers l'application | `count` : messages retirés car la mémoire était pleine |
 | `_local-assistant/models/list` | Vers le moteur | Réponse : `models`, avec `isPresent` et `isChosen` |
 | `_local-assistant/models/download`, `/remove`, `/stop` | Vers le moteur | `id` |
 | `_local-assistant/models/progress` | Vers l'application | `id`, `present`, `bytes` |
+| `_local-assistant/online/accept` | Vers le moteur | `application`, `address`, `key` : la personne accepte le modèle en ligne |
+| `_local-assistant/online/refuse` | Vers le moteur | `application` : la personne n'accepte plus |
+| `_local-assistant/online` | Vers l'application | `address`, `model` : la conversation quitte l'ordinateur pour cette demande |
 
 - Si un modèle est absent, `session/new` rend une erreur dont `data.missingModels` les liste. Rien n'est téléchargé sans demande.
+- Si la personne n'a pas accepté le modèle en ligne, `session/new` et `session/set_config_option` donnent une erreur dont `data.onlineModel` a `address`, `model`, `text` et `hasKey`. Montre `text`, puis envoie l'accord avec la même adresse.
 - `_meta["local-assistant/problems"]` de la réponse nomme les serveurs MCP qui ne répondent pas. Les autres fonctionnent.
 - Une seule session est ouverte à la fois. Une nouvelle ferme l'ancienne.
 - Une seconde demande pendant la première est refusée.

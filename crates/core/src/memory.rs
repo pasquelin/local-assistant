@@ -1,13 +1,14 @@
 //! Identifiers already read, and the name that each one carries.
 use std::collections::{HashMap, HashSet};
 
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::values::plain;
 
 const NAMES: [&str; 4] = ["name", "title", "label", "fullName"];
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Memory {
     known: HashSet<String>,
     /// `None`: two objects of different types share this identifier.

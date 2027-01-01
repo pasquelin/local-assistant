@@ -176,22 +176,63 @@ The methods wait for the program: do not call them from the thread of a window. 
 - A field absent from the answer of a card keeps its value. A field without a value is refused.
 - An error in the display is given to the application, and does not stop the request.
 
+## Online model
+
+The application allows it with the setting `online.allowed`, and chooses it with `models.conversation: "online"`. `open` then fails with `OnlineNotAccepted`, as it does for a missing model:
+
+```ts
+try {
+  await assistant.open()
+} catch (error) {
+  if (!(error instanceof OnlineNotAccepted)) throw error
+  const { text, address, hasKey } = error.warning
+  // Show the whole text. Ask for the key only if hasKey is false.
+  const key = await askPerson(text, hasKey)
+  await assistant.acceptOnline(address, key)
+  await assistant.open()
+}
+```
+
+Read the key in a window of the system or in the main program, never in a web page. Do not keep it: the engine puts it in the protected storage. At each request, the event `online` names the service: always show it. `refuseOnline` withdraws the agreement.
+
+The names follow the language: `accept_online` in Rust and Python, `AcceptOnlineAsync` in C#, `acceptOnline` in Java and Kotlin.
+
+## Kept conversations
+
+With the setting `conversation.keep`, the engine keeps each conversation on this computer. Each SDK lists, continues and deletes those of the application:
+
+| TypeScript | Rust, Python | C# | Java, Kotlin |
+|---|---|---|---|
+| `conversations()` | `conversations()` | `GetConversationsAsync()` | `conversations()` |
+| `resume(id)` | `resume(id)` | `ResumeAsync(id)` | `resume(id)` |
+| `deleteConversation(id)` | `delete_conversation(id)` | `DeleteConversationAsync(id)` | `deleteConversation(id)` |
+
+`resume` replaces `open`. First, the events `person` and `text` give all that was said: fill your page with them. Then `ask` continues. Without the setting, nothing new is kept: the list has only the conversations already there, and one that you resume no longer grows. The event `notKept` tells that an answer is not in the file: the disk is full, another program continued the same conversation, or the person deleted it from a terminal. An action must not wait for `open`, `resume` or the deletion of the open conversation: they wait for the end of this action. Read [what a file contains](security.md#kept-conversations).
+
 ## Without an SDK
 
 | Message | Direction | Content |
 |---|---|---|
 | `session/new` | To the engine | Application in `_meta["local-assistant/application"]`; MCP servers in `mcpServers` |
+| `session/load` | To the engine | As `session/new`, with the `sessionId` of a kept conversation. The former exchange arrives before the answer |
+| `session/list` | To the engine | Kept conversations of the application named in `_meta["local-assistant/name"]` |
+| `session/delete` | To the engine | Standard. Closes the conversation if it is open |
 | `session/prompt`, `session/cancel` | To the engine | Standard |
 | `session/set_config_option` | To the engine | Option `model`: identifier of a conversation model |
 | `_local-assistant/run` | To the application | `sessionId`, `action`, `values`. Answer: `text`, `isError` |
 | `elicitation/create` | To the application | Card or form of questions. The whole card is in `_meta["local-assistant/approval"]`, the questions in `_meta["local-assistant/questions"]` |
 | `session/request_permission` | To the application | Simple approval, if the application announced no form |
+| `_local-assistant/not-kept` | To the application | `reason`: the last answer is not in the file of the conversation |
 | `_local-assistant/forgotten` | To the application | `count`: messages removed because the memory was full |
 | `_local-assistant/models/list` | To the engine | Answer: `models`, with `isPresent` and `isChosen` |
 | `_local-assistant/models/download`, `/remove`, `/stop` | To the engine | `id` |
 | `_local-assistant/models/progress` | To the application | `id`, `present`, `bytes` |
+| `_local-assistant/online/accept` | To the engine | `application`, `address`, `key`: the person agreed to use the online model |
+| `_local-assistant/online/refuse` | To the engine | `application`: the person no longer agrees |
+| `_local-assistant/online` | To the application | `address`, `model`: the conversation leaves the computer for this request |
 
 - If a model is absent, `session/new` gives an error whose `data.missingModels` lists them. Nothing is downloaded without a request.
+- If the person did not accept the online model, `session/new` and `session/set_config_option` give an error whose `data.onlineModel` has `address`, `model`, `text` and `hasKey`. Show `text`, then send the agreement with the same address.
 - `_meta["local-assistant/problems"]` of the answer names the MCP servers that do not answer. The others work.
 - One session is open at a time. A new one closes the former one.
 - A second request during the first one is refused.

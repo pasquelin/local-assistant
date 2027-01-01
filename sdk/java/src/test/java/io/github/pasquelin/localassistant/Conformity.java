@@ -210,27 +210,46 @@ class Conformity implements Host {
                     case STOPPED -> "stopped";
                     case TOO_LONG -> "tooLong";
                 };
-                case "models" -> assistant.models();
-                case "downloadModel" -> assistant.downloadModel(value);
-                case "removeModel" -> assistant.removeModel(value);
+                case "resume" -> assistant.resume(value);
+                case "conversations" -> assistant.conversations();
+                case "models" -> written(assistant.models());
+                case "downloadModel" -> written(assistant.downloadModel(value));
+                case "removeModel" -> written(assistant.removeModel(value));
                 default -> {
                     switch (name) {
                         case "stop" -> assistant.stop();
+                        case "deleteConversation" -> assistant.deleteConversation(value);
                         case "close" -> assistant.close();
                         case "useModel" -> assistant.useModel(value);
                         case "stopDownload" -> assistant.stopDownload(value);
+                        case "acceptOnline" ->
+                            assistant.acceptOnline(value, step.has("key") ? step.get("key").getAsString() : null);
+                        case "refuseOnline" -> assistant.refuseOnline();
                         default -> problems.add("unknown call " + name);
                     }
                     yield null;
                 }
             };
-            check(!step.has("fails") && !step.has("missing"), name + ": must fail");
+            check(!step.has("fails") && !step.has("missing") && !step.has("online"), name + ": must fail");
             same(Link.GSON.toJsonTree(given), step.get("gives"));
         } catch (MissingModelsException error) {
             same(Link.GSON.toJsonTree(error.models().stream().map(Model::id).toList()), step.get("missing"));
+        } catch (OnlineNotAcceptedException error) {
+            same(Link.GSON.toJsonTree(error.warning()), step.get("online"));
         } catch (AssistantException error) {
             check(step.has("fails") && error.getMessage().contains(step.get("fails").getAsString()), name + ": " + error);
         }
+    }
+
+    /** A model of the computer has no service: the program then writes no field. */
+    private static JsonElement written(List<Model> models) {
+        var all = Link.GSON.toJsonTree(models);
+        for (var model : all.getAsJsonArray()) {
+            if (model.getAsJsonObject().get("online").isJsonNull()) {
+                model.getAsJsonObject().remove("online");
+            }
+        }
+        return all;
     }
 
     private JsonElement reply(JsonObject step, StopSignal stop) throws InterruptedException {
@@ -279,7 +298,8 @@ class Conformity implements Host {
         if (given.has("action") && given.get("action").isJsonNull()) {
             given.remove("action");
         }
-        given.addProperty("type", event.getClass().getSimpleName().toLowerCase(java.util.Locale.ROOT));
+        var name = event.getClass().getSimpleName();
+        given.addProperty("type", Character.toLowerCase(name.charAt(0)) + name.substring(1));
         events.add(given);
     }
 

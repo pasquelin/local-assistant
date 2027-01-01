@@ -111,6 +111,9 @@ internal sealed class Desk : IAssistantHost
             case AssistantEvent.Forgotten forgotten:
                 Console.WriteLine($"({forgotten.Count} old messages are forgotten)");
                 break;
+            case AssistantEvent.Online online:
+                Console.WriteLine($"(online model: {online.Model}, {online.Address})");
+                break;
         }
     }
 

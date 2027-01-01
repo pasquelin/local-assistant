@@ -30,7 +30,7 @@ The person then cannot change it, and sees that the application locked it.
 
 | Setting | Default | Effect |
 |---|---|---|
-| `models.conversation` | `qwen3.5-4b` | Model that understands and answers |
+| `models.conversation` | `qwen3.5-4b` | Model that understands and answers; `online` takes the [online model](#online-model) |
 | `models.meaning` | `embeddinggemma-2` | Model that compares meaning; `null` removes it |
 | `models.ranking` | `null` | Second reading of the first actions, for example with `qwen3-reranker-0.6b` |
 | `models.folder` | Data folder of the person | Where the files are |
@@ -83,8 +83,11 @@ A file with another fingerprint is refused and deleted. With another size, it co
 | `conversation.instructions` | Empty | Instructions added by the application |
 | `conversation.maxCalls` | 12 | Tool calls allowed for one request |
 | `conversation.toolAnswerLength` | 6,000 | Characters of a tool answer on one page |
+| `conversation.keep` | `false` | Keeps each conversation in a file on this computer |
 
-The conversation stays in memory. It is erased when the program closes.
+Without `conversation.keep`, the conversation stays in memory. It is erased when the program closes.
+
+With `conversation.keep`, the file is written after each answer. It contains the requests, the answers, and the data that the assistant read. Read [what this file contains](security.md#kept-conversations).
 
 ## Search
 
@@ -102,6 +105,35 @@ The conversation stays in memory. It is erased when the program closes.
 
 A dangerous action always asks. No setting removes this approval.
 
-## Planned
+## Online model
 
-These settings do not exist yet: online models (`online.*`), kept conversations, log.
+The conversation can use a service on the network. The search stays on the computer. Read [what leaves](security.md#online-model).
+
+| Setting | Default | Effect |
+|---|---|---|
+| `online.allowed` | `false` | Permission. With an application, only the application gives it |
+| `online.service` | `claude` | `claude`, or `openai` for OpenAI and the services that use its format |
+| `online.address` | that of the service | Beginning of the address, for example `https://models.example/v1`. `http` only for this computer |
+| `online.model` | `claude-opus-5-6` | Name of the model at this service |
+| `online.turnTokens` | 16,000 | Text written by the model for one request, reasoning included |
+
+To use it, set `models.conversation` to `online`, or write `/model online`. The person reads a warning, accepts, then gives the key. The key is not a setting: the protected storage of the system keeps it.
+
+```bash
+local-assistant --set online.allowed=true --set models.conversation=online
+```
+
+## Log
+
+| Setting | Default | Effect |
+|---|---|---|
+| `log.enabled` | `false` | Writes what occurred in a file of this computer |
+| `log.exchanges` | `false` | Adds the requests, the values and the answers |
+
+```json
+{ "log": { "enabled": true } }
+```
+
+Each line is a JSON object with its time. It tells the start of the program, each action and its result, each request and its end, and an MCP server or a model that fails. The command `local-assistant settings` shows the path of the file, after the path of the settings.
+
+After 1 MB, the file becomes `log.old.jsonl` and replaces the former one: the oldest lines go first. Read [what the log contains](security.md#log).

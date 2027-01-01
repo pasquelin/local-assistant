@@ -3,12 +3,13 @@ use anyhow::bail;
 use local_assistant_core::{
     Application, Assistant, Meaning, ModelError, Rank, Settings, Talk,
     conversation::{Closed, Models, SharedMeaning},
+    settings::ONLINE,
 };
 use local_assistant_models::{
     CachedMeaning, Catalog, LlamaMeaning, LlamaRank, LlamaTalk, LoraFile, ModelCard, Role, Store,
 };
 
-use crate::config::Config;
+use crate::{config::Config, online};
 
 /// A model chosen in the settings, with its role.
 pub fn chosen<'a>(catalog: &'a Catalog, id: &str, role: Role) -> anyhow::Result<&'a ModelCard> {
@@ -20,7 +21,8 @@ pub fn chosen<'a>(catalog: &'a Catalog, id: &str, role: Role) -> anyhow::Result<
 }
 
 pub struct Chosen<'a> {
-    pub conversation: &'a ModelCard,
+    /// Absent: the online model.
+    pub conversation: Option<&'a ModelCard>,
     pub meaning: Option<&'a ModelCard>,
     pub ranking: Option<&'a ModelCard>,
 }
@@ -34,14 +36,16 @@ impl<'a> Chosen<'a> {
                 .transpose()
         };
         Ok(Self {
-            conversation: chosen(catalog, &own.conversation, Role::Conversation)?,
+            conversation: (own.conversation != ONLINE)
+                .then(|| chosen(catalog, &own.conversation, Role::Conversation))
+                .transpose()?,
             meaning: optional(&own.meaning, Role::Meaning)?,
             ranking: optional(&own.ranking, Role::Ranking)?,
         })
     }
 
     pub fn all(&self) -> impl Iterator<Item = &'a ModelCard> {
-        [Some(self.conversation), self.meaning, self.ranking]
+        [self.conversation, self.meaning, self.ranking]
             .into_iter()
             .flatten()
     }
@@ -83,20 +87,30 @@ impl Opened {
         let (talk, search) = std::thread::scope(|scope| {
             let talk = &mut self.talk;
             let talk = scope.spawn(|| -> anyhow::Result<()> {
-                if talk.is_none() {
-                    *talk = Some(open_talk(config, own.conversation)?);
+                if talk.is_none()
+                    && let Some(model) = own.conversation
+                {
+                    *talk = Some(open_talk(config, model)?);
                 }
                 Ok(())
             });
             let search = open_search(config, &own, &mut self.meaning, &mut self.rank);
             (talk.join(), search)
         });
-        search?;
-        talk.unwrap_or_else(|_| bail!("the conversation model stopped"))
+        let done = search.and(talk.unwrap_or_else(|_| bail!("the conversation model stopped")));
+        done.inspect_err(|error| config.log.failed("models", error))
     }
 
     /// Gives the models to one conversation.
     pub fn join(&mut self, config: &Config, application: Application) -> anyhow::Result<Assistant> {
+        if online::is_chosen(config) {
+            let talk = online::open(config, &application.name);
+            self.talk = Some(talk.inspect_err(|error| config.log.failed("models", error))?);
+        }
+        self.assemble(config, application)
+    }
+
+    fn assemble(&mut self, config: &Config, application: Application) -> anyhow::Result<Assistant> {
         let settings = config.layered.settings.clone();
         let own = Chosen::new(&config.catalog, &settings)?;
         let meaning = own.meaning.zip(self.meaning.clone());
@@ -168,17 +182,20 @@ pub fn open(config: &Config, application: Application) -> anyhow::Result<Assista
 /// Changes the conversation model. If the new one does not open, the person keeps the former one.
 pub fn switch(
     config: &Config,
+    application: &str,
     assistant: &mut Assistant,
     current: &mut String,
     id: &str,
 ) -> anyhow::Result<()> {
     let mut open = |id: &str| -> anyhow::Result<()> {
-        let model = config.catalog.get(id)?;
-        Ok(assistant.switch(|| {
-            open_talk(config, model).map_err(|error| ModelError::Other(format!("{error:#}")))
-        })?)
+        let open = || match id {
+            ONLINE => online::open(config, application),
+            _ => open_talk(config, config.catalog.get(id)?),
+        };
+        Ok(assistant.switch(|| open().map_err(|error| ModelError::Other(format!("{error:#}"))))?)
     };
     if let Err(error) = open(id) {
+        config.log.failed("models", &error);
         open(current)?;
         return Err(error);
     }
@@ -197,7 +214,7 @@ pub fn open_only_search(config: &Config, application: Application) -> anyhow::Re
     let mut opened = Opened::default();
     let own = Chosen::new(&config.catalog, &config.layered.settings)?;
     open_search(config, &own, &mut opened.meaning, &mut opened.rank)?;
-    opened.join(config, application)
+    opened.assemble(config, application)
 }
 
 /// Without a description, only MCP servers give actions.

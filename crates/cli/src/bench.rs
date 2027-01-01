@@ -73,6 +73,7 @@ impl Host for Person<'_> {
             Event::Text(text) if !text.trim().is_empty() => {
                 self.first_text.get_or_insert(self.start.elapsed());
             }
+            Event::Online(own) => eprintln!("online model: {} — {}", own.model, own.address),
             Event::Started(step) => {
                 self.steps += 1;
                 self.has_read_documents |= step.tool == self.documents;

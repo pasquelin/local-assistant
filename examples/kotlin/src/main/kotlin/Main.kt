@@ -77,9 +77,12 @@ private class Desk(private val library: Library) : Host {
 
     override fun onEvent(event: Event) = when (event) {
         is Event.Text -> print(event.text)
+        is Event.NotKept -> println("(not kept: ${event.reason})")
+        is Event.Person -> println("> ${event.text}")
         is Event.Started -> println("… ${event.title}")
         is Event.Ended -> if (event.isDone) Unit else println("  not done")
         is Event.Forgotten -> println("(${event.count} old messages are forgotten)")
+        is Event.Online -> println("(online model: ${event.model}, ${event.address})")
     }
 
     override fun onError(error: Throwable) = println("\n$error")

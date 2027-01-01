@@ -20,7 +20,11 @@ from .types import (
     Ended,
     Event,
     Field,
+    Conversation,
     Forgotten,
+    NotKept,
+    Online,
+    Person,
     Json,
     Line,
     McpServer,
@@ -148,23 +152,55 @@ class LocalAssistant:
         await self.close()
 
     async def open(self) -> list[str]:
-        """Opens the models, and starts an empty conversation. Raises `MissingModels` if one is absent.
+        """Opens the models, and starts an empty conversation. Raises `MissingModels` if one is absent,
+        and `OnlineNotAccepted` if the person must agree first.
 
         Gives the MCP servers that do not answer: the others work.
         """
         # In its own task: `open` can be called from a card, and it closes this card.
         return await asyncio.shield(asyncio.create_task(self._open()))
 
-    async def _open(self) -> list[str]:
-        params = {
+    async def resume(self, conversation: str) -> list[str]:
+        """Continues a kept conversation, as `open`.
+
+        All that was said arrives first in `on_event`, with the events `Person` and `Text`.
+        """
+        return await asyncio.shield(asyncio.create_task(self._open(conversation)))
+
+    async def conversations(self) -> list[Conversation]:
+        """The kept conversations of this application, the most recent first."""
+        params = {"_meta": {"local-assistant/name": self._application["name"]}}
+        answer = await self._link.request("session/list", params)
+        return [
+            Conversation(own["sessionId"], own.get("title") or "", own.get("updatedAt") or "")
+            for own in answer["sessions"]
+        ]
+
+    async def delete_conversation(self, id: str) -> None:
+        """Deletes the file. The conversation closes if it is open."""
+        # In its own task, as `open`.
+        await asyncio.shield(asyncio.create_task(self._delete(id)))
+
+    async def _delete(self, id: str) -> None:
+        if self._session == id:
+            self.stop()
+            self._session = None
+        await self._link.request("session/delete", {"sessionId": id})
+
+    async def _open(self, conversation: str | None = None) -> list[str]:
+        params: dict[str, Json] = {
             "cwd": os.getcwd(),
             "mcpServers": [_server_of(server) for server in self._servers],
             "_meta": {"local-assistant/application": self._application},
         }
-        # The program stops the former request: its card must not stay.
-        self._close_cards()
-        answer = await self._link.request("session/new", params)
-        self._session = answer["sessionId"]
+        # Its card must not stay. Told to the program too: if it refuses this opening, the request would continue.
+        self.stop()
+        if conversation is None:
+            answer = await self._link.request("session/new", params)
+            self._session = answer["sessionId"]
+        else:
+            answer = await self._link.request("session/load", {"sessionId": conversation, **params})
+            self._session = conversation
         return list((answer.get("_meta") or {}).get("local-assistant/problems") or [])
 
     async def ask(self, request: str) -> Outcome:
@@ -225,8 +261,19 @@ class LocalAssistant:
     async def remove_model(self, id: str) -> list[Model]:
         return await self._models("remove", {"id": id})
 
+    async def accept_online(self, address: str, key: str | None = None) -> None:
+        """The person agreed to send the conversation to this address, the one of `OnlineNotAccepted`.
+
+        The key goes to the protected storage of the system. Without a key, the present one stays.
+        """
+        await self._online("accept", {"address": address, "key": key})
+
+    async def refuse_online(self) -> None:
+        """Nothing leaves the computer any more. Open again if the conversation used the online model."""
+        await self._online("refuse", {})
+
     async def close(self) -> None:
-        """Stops the program: the conversation is erased and the memory is free."""
+        """Stops the program: the memory is free, and a conversation that is not kept is erased."""
         # In its own task: `close` can be called from a card, and it closes this card.
         if self._closing is None:
             self._closing = asyncio.create_task(self._end())
@@ -258,6 +305,10 @@ class LocalAssistant:
             except (OSError, ValueError):
                 pass  # Nobody can read it, but the program must be able to write.
 
+    async def _online(self, command: str, params: dict[str, Json]) -> None:
+        params = {"application": self._application["name"], **params}
+        await self._link.request(f"_local-assistant/online/{command}", params)
+
     async def _models(self, command: str, params: dict[str, Json]) -> list[Model]:
         answer = await self._link.request(f"_local-assistant/models/{command}", params)
         return [model_of(own) for own in answer["models"]]
@@ -284,6 +335,10 @@ class LocalAssistant:
                 self._told(self._on_event, event)
         elif method == "_local-assistant/forgotten":
             self._told(self._on_event, Forgotten(params["count"]))
+        elif method == "_local-assistant/not-kept":
+            self._told(self._on_event, NotKept(params["reason"]))
+        elif method == "_local-assistant/online":
+            self._told(self._on_event, Online(params["address"], params["model"]))
         elif method == "_local-assistant/models/progress":
             progress = Progress(params["id"], params["present"], params["bytes"])
             self._told(self._on_progress, progress)
@@ -395,9 +450,11 @@ def _approval_of(own: Json) -> Approval:
 
 def _event_of(update: Json) -> Event | None:
     kind = update.get("sessionUpdate")
-    if kind == "agent_message_chunk":
+    if kind in ("agent_message_chunk", "user_message_chunk"):
         text = update["content"].get("text")
-        return Text(text) if isinstance(text, str) else None
+        if not isinstance(text, str):
+            return None
+        return Text(text) if kind == "agent_message_chunk" else Person(text)
     if kind == "tool_call":
         own = update.get("rawInput") or {}
         is_change = update.get("kind") == "edit"

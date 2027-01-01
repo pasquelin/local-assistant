@@ -13,6 +13,8 @@
 | Models | Local by default, easy to change; online models possible |
 | Online models | Claude, and services that use the OpenAI format |
 | Turning online on | The application allows it, then the person turns it on after a warning |
+| Search with an online model | It stays local: only the conversation leaves, never the full catalogue |
+| Publication of the SDKs | In this repository and in its releases. No registry (npm, crates.io, PyPI, NuGet, Maven Central) for now |
 | Changes | After approval |
 | Interface | Provided by each application |
 | Targets | Terminal, Electron, Rust; web page if possible |
@@ -34,7 +36,6 @@ Each line gives a recommendation. None is accepted yet.
 | No. | Question | Recommendation | Reason |
 |---|---|---|---|
 | 1 | One package or several? | One repository, one package per SDK | Protocol and SDKs change together |
-| 2 | Does the search stay local with an online model? | Yes | Only the conversation leaves; the full catalogue does not |
 
 ## Risks to remove with a trial
 

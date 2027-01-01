@@ -82,10 +82,13 @@ impl Host for Desk {
     fn event(&self, event: Event) {
         match event {
             Event::Text { text } => print!("{text}"),
+            Event::NotKept { reason } => println!("(not kept: {reason})"),
+            Event::Person { text } => println!("> {text}"),
             Event::Started { title, .. } => println!("… {title}"),
             Event::Ended { is_done, .. } if !is_done => println!("  not done"),
             Event::Ended { .. } => {}
             Event::Forgotten { count } => println!("({count} old messages are forgotten)"),
+            Event::Online { address, model } => println!("(online model: {model}, {address})"),
         }
         let _ = stdout().flush();
     }

@@ -17,7 +17,7 @@
     {"send": {"jsonrpc": "2.0", "id": "$open", "result": {"sessionId": "session-1", "configOptions": [], "_meta": {"local-assistant/problems": []}}}},
     {"get": [{"jsonrpc": "2.0", "id": "$ask", "method": "session/prompt", "params": {"sessionId": "session-1", "prompt": [{"type": "text", "text": "Extend the loan of Dune by 10 days"}]}}]},
     {"send": {"jsonrpc": "2.0", "id": "card-1", "method": "elicitation/create", "params": {"mode": "form", "sessionId": "session-1", "message": "Read, then choose", "requestedSchema": {"type": "object", "properties": {"days": {"type": "integer", "default": 10}}, "required": ["days"]}, "_meta": {"local-assistant/approval": {"id": "extend_loan", "action": "Extend a loan", "effect": "", "isFinal": false, "isRepeated": false, "lines": [{"label": "loanId", "value": "Dune (loan-7)"}], "fields": [{"name": "days", "label": "Days", "value": 10, "schema": {"type": "integer", "minimum": 1, "maximum": 30}}]}}}}},
-    {"get": [{"jsonrpc": "2.0", "id": "$new", "method": "session/new", "params": {}}, {"jsonrpc": "2.0", "id": "card-1", "result": {"action": "decline", "content": null}}]},
+    {"get": [{"jsonrpc": "2.0", "method": "session/cancel", "params": {"sessionId": "session-1"}}, {"jsonrpc": "2.0", "id": "$new", "method": "session/new", "params": {}}, {"jsonrpc": "2.0", "id": "card-1", "result": {"action": "decline", "content": null}}]},
     {"send": {"jsonrpc": "2.0", "id": "$new", "result": {"sessionId": "session-2"}}},
     {"send": {"jsonrpc": "2.0", "id": "$ask", "result": {"stopReason": "cancelled"}}},
     {"get": [{"jsonrpc": "2.0", "id": "$list", "method": "_local-assistant/models/list", "params": {}}]},

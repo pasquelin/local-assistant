@@ -13,6 +13,8 @@
 | Modèles | Locaux par défaut, faciles à changer ; modèles en ligne possibles |
 | Modèles en ligne | Claude, et les services qui emploient le format OpenAI |
 | Activation du mode en ligne | L'application le permet, puis la personne l'active après un avertissement |
+| Recherche avec un modèle en ligne | Elle reste locale : seule la conversation part, jamais le catalogue entier |
+| Publication des SDK | Dans ce dépôt et dans ses versions. Aucun site de paquets (npm, crates.io, PyPI, NuGet, Maven Central) pour l'instant |
 | Modifications | Après accord |
 | Interface | Fournie par chaque application |
 | Cibles | Terminal, Electron, Rust ; page web si possible |
@@ -34,7 +36,6 @@ Chaque ligne donne une recommandation. Aucune n'est encore acceptée.
 | N° | Question | Recommandation | Raison |
 |---|---|---|---|
 | 1 | Un paquet ou plusieurs ? | Un dépôt, un paquet par SDK | Le protocole et les SDK changent ensemble |
-| 2 | La recherche reste-t-elle locale avec un modèle en ligne ? | Oui | Seule la conversation part ; le catalogue entier ne part pas |
 
 ## Risques à lever par un essai
 

@@ -4,6 +4,7 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 /// Stops a request from another thread.
@@ -26,6 +27,9 @@ pub enum ModelError {
     /// The conversation does not fit in the memory of the model.
     #[error("the conversation is too long for the model")]
     Full,
+    /// The model does not want to answer this request.
+    #[error("the model refuses this request")]
+    Refused,
     #[error("{0}")]
     Other(String),
 }
@@ -38,13 +42,14 @@ pub struct ToolCard {
     pub input: Value,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Call {
     pub tool: String,
     pub values: Value,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum Message {
     Person(String),
     Assistant {
@@ -95,8 +100,24 @@ pub struct Reply {
     pub tokens: usize,
 }
 
+/// A conversation model that is not on the computer.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OnlineUse {
+    /// The service that receives the conversation.
+    pub address: String,
+    pub model: String,
+    /// Text that the service can write for a whole request, reasoning included.
+    pub turn_tokens: usize,
+}
+
 /// The conversation model.
 pub trait Talk {
+    /// Where the conversation goes, if it leaves the computer.
+    fn online(&self) -> Option<OnlineUse> {
+        None
+    }
+
     /// Reads the rules and the tools in advance, so that the first answer comes sooner.
     fn prepare(&mut self, _: &Transcript) -> Result<(), ModelError> {
         Ok(())

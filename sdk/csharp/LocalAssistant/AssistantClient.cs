@@ -100,19 +100,64 @@ public sealed class AssistantClient : IAsyncDisposable
     /// <summary>Opens the models, and starts an empty conversation.</summary>
     /// <returns>The MCP servers that do not answer: the others work.</returns>
     /// <exception cref="MissingModelsException">A model is absent.</exception>
-    public async Task<IReadOnlyList<string>> OpenAsync()
+    public Task<IReadOnlyList<string>> OpenAsync() => StartAsync(null);
+
+    /// <summary>Continues a kept conversation, as <see cref="OpenAsync"/>.</summary>
+    /// <remarks>All that was said arrives first in <see cref="IAssistantHost.OnEvent"/>, with Person and Text.</remarks>
+    public Task<IReadOnlyList<string>> ResumeAsync(string conversation) => StartAsync(conversation);
+
+    /// <summary>The kept conversations of this application, the most recent first.</summary>
+    public async Task<IReadOnlyList<Conversation>> GetConversationsAsync()
     {
-        // The program stops the former request: its card must not stay.
-        CloseCard();
-        var answer = await _link.RequestAsync("session/new", new JsonObject
+        var name = new JsonObject { ["local-assistant/name"] = _options.Application.Name };
+        var answer = await _link.RequestAsync("session/list", new() { ["_meta"] = name }).ConfigureAwait(false);
+        var all = answer?["sessions"]?.AsArray() ?? [];
+        return [.. all.Select(own => new Conversation(Word(own, "sessionId"), Word(own, "title"), Word(own, "updatedAt")))];
+
+        static string Word(JsonNode? own, string name) => own?[name]?.ToString() ?? "";
+    }
+
+    /// <summary>Deletes the file. The conversation closes if it is open.</summary>
+    public Task DeleteConversationAsync(string id)
+    {
+        bool isOpen;
+        lock (_lock)
+        {
+            isOpen = _session == id;
+        }
+
+        if (isOpen)
+        {
+            Stop();
+            lock (_lock)
+            {
+                _session = _session == id ? null : _session;
+            }
+        }
+
+        return _link.RequestAsync("session/delete", new() { ["sessionId"] = id });
+    }
+
+    private async Task<IReadOnlyList<string>> StartAsync(string? former)
+    {
+        // Its card must not stay. Told to the program too: if it refuses this opening, the request would continue.
+        Stop();
+        var request = new JsonObject
         {
             ["cwd"] = Environment.CurrentDirectory,
             ["mcpServers"] = new JsonArray([.. _options.McpServers.Select(ServerOf)]),
             ["_meta"] = new JsonObject { ["local-assistant/application"] = Wire.Write(_options.Application) },
-        }).ConfigureAwait(false);
+        };
+        if (former is not null)
+        {
+            request["sessionId"] = former;
+        }
+
+        var method = former is null ? "session/new" : "session/load";
+        var answer = await _link.RequestAsync(method, request).ConfigureAwait(false);
         lock (_lock)
         {
-            _session = answer?["sessionId"]?.GetValue<string>();
+            _session = former ?? answer?["sessionId"]?.GetValue<string>();
         }
 
         return answer?["_meta"]?["local-assistant/problems"] is JsonArray problems
@@ -193,7 +238,15 @@ public sealed class AssistantClient : IAsyncDisposable
 
     public Task<IReadOnlyList<Model>> RemoveModelAsync(string id) => ModelsAsync("remove", new() { ["id"] = id });
 
-    /// <summary>Stops the program: the conversation is erased and the memory is free.</summary>
+    /// <summary>The person agreed to send the conversation to this address, the one of the warning.</summary>
+    /// <remarks>The key goes to the protected storage of the system. Without a key, the present one stays.</remarks>
+    public Task AcceptOnlineAsync(string address, string? key = null) =>
+        OnlineAsync("accept", new() { ["address"] = address, ["key"] = key });
+
+    /// <summary>Nothing leaves the computer any more. Open again if the conversation used the online model.</summary>
+    public Task RefuseOnlineAsync() => OnlineAsync("refuse", []);
+
+    /// <summary>Stops the program: the memory is free, and a conversation that is not kept is erased.</summary>
     public Task CloseAsync()
     {
         lock (_lock)
@@ -237,6 +290,8 @@ public sealed class AssistantClient : IAsyncDisposable
         {
             case "agent_message_chunk":
                 return update["content"]?["text"] is { } text ? new AssistantEvent.Text(text.ToString()) : null;
+            case "user_message_chunk":
+                return update["content"]?["text"] is { } request ? new AssistantEvent.Person(request.ToString()) : null;
             case "tool_call":
                 var input = update["rawInput"] as JsonObject;
                 return new AssistantEvent.Started(
@@ -254,6 +309,12 @@ public sealed class AssistantClient : IAsyncDisposable
 
     private static bool IsSimple(JsonNode? value) => value?.GetValueKind()
         is JsonValueKind.String or JsonValueKind.Number or JsonValueKind.True or JsonValueKind.False;
+
+    private Task<JsonNode?> OnlineAsync(string command, JsonObject parameters)
+    {
+        parameters["application"] = _options.Application.Name;
+        return _link.RequestAsync($"_local-assistant/online/{command}", parameters);
+    }
 
     private async Task<IReadOnlyList<Model>> ModelsAsync(string command, JsonObject parameters)
     {
@@ -437,9 +498,18 @@ public sealed class AssistantClient : IAsyncDisposable
                 }
 
                 break;
+            case "_local-assistant/not-kept":
+                var reason = parameters?["reason"]?.ToString() ?? "";
+                Guard(() => _host.OnEvent(new AssistantEvent.NotKept(reason)));
+                break;
             case "_local-assistant/forgotten":
                 var count = parameters?["count"]?.GetValue<int>() ?? 0;
                 Guard(() => _host.OnEvent(new AssistantEvent.Forgotten(count)));
+                break;
+            case "_local-assistant/online":
+                var address = parameters?["address"]?.ToString() ?? "";
+                var model = parameters?["model"]?.ToString() ?? "";
+                Guard(() => _host.OnEvent(new AssistantEvent.Online(address, model)));
                 break;
             case "_local-assistant/models/progress":
                 Guard(() => _host.OnProgress(Wire.Read<DownloadProgress>(parameters)));

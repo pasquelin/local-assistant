@@ -4,7 +4,7 @@ use std::{
     collections::{BTreeMap, HashMap},
     sync::{
         Arc, Mutex, MutexGuard, PoisonError,
-        atomic::{AtomicBool, AtomicUsize, Ordering},
+        atomic::{AtomicBool, Ordering},
     },
     time::Duration,
 };
@@ -15,12 +15,15 @@ use agent_client_protocol::{
         ConnectionTo, Responder,
         schema::{
             AgentCapabilities, CancelNotification, ContentBlock, ContentChunk,
-            CreateElicitationRequest, ElicitationAction, ElicitationFormMode, ElicitationSchema,
-            ElicitationSessionScope, Implementation, InitializeRequest, InitializeResponse,
-            McpCapabilities, McpServer, NewSessionRequest, NewSessionResponse, PermissionOption,
+            CreateElicitationRequest, DeleteSessionRequest, DeleteSessionResponse,
+            ElicitationAction, ElicitationFormMode, ElicitationSchema, ElicitationSessionScope,
+            Implementation, InitializeRequest, InitializeResponse, ListSessionsRequest,
+            ListSessionsResponse, LoadSessionRequest, LoadSessionResponse, McpCapabilities,
+            McpServer, NewSessionRequest, NewSessionResponse, PermissionOption,
             PermissionOptionKind, PromptRequest, PromptResponse, RequestPermissionOutcome,
-            RequestPermissionRequest, SessionConfigOption, SessionConfigOptionValue,
-            SessionConfigSelectOption, SessionId, SessionNotification, SessionUpdate,
+            RequestPermissionRequest, SessionCapabilities, SessionConfigOption,
+            SessionConfigOptionValue, SessionConfigSelectOption, SessionDeleteCapabilities,
+            SessionId, SessionInfo, SessionListCapabilities, SessionNotification, SessionUpdate,
             SetSessionConfigOptionRequest, SetSessionConfigOptionResponse, StopReason, ToolCall,
             ToolCallContent, ToolCallStatus, ToolCallUpdate, ToolCallUpdateFields, ToolKind,
         },
@@ -28,7 +31,11 @@ use agent_client_protocol::{
 };
 use local_assistant_core::{
     Application, Approval, ApprovalReply, Assistant, AssistantError, Event, Host, Language,
-    Question, Stop, shown,
+    Question, Stop,
+    conversation::Said,
+    roles::OnlineUse,
+    settings::ONLINE,
+    shown,
     values::{Values, plain},
 };
 use local_assistant_models::{ModelCard, Role};
@@ -40,11 +47,15 @@ use crate::{
     config::Config,
     desk::{card_lines, now, on_one_line},
     engine::{self, Chosen, Opened},
+    kept::{self, Place},
     mcp::{self, Server, Servers},
+    online,
 };
 
 /// Description of the application, in the `_meta` of `session/new`.
 const APPLICATION: &str = "local-assistant/application";
+/// Name of the application, in the `_meta` of `session/list`.
+const NAME: &str = "local-assistant/name";
 /// Whole approval card, in the `_meta` of the form.
 const APPROVAL: &str = "local-assistant/approval";
 /// The questions, in the `_meta` of their form.
@@ -102,6 +113,45 @@ struct Progress {
     bytes: u64,
 }
 
+/// The person agreed to send the conversation to this service.
+#[derive(Clone, Serialize, Deserialize, JsonRpcRequest)]
+#[request(method = "_local-assistant/online/accept", response = OnlineResponse)]
+struct AcceptOnline {
+    application: String,
+    address: String,
+    key: Option<String>,
+}
+
+/// A request is written in the traces of the library: the key never is.
+impl std::fmt::Debug for AcceptOnline {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            formatter,
+            "AcceptOnline({}, {})",
+            self.application, self.address
+        )
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, JsonRpcRequest)]
+#[request(method = "_local-assistant/online/refuse", response = OnlineResponse)]
+struct RefuseOnline {
+    application: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, JsonRpcResponse)]
+struct OnlineResponse {}
+
+/// The conversation leaves the computer for this request.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonRpcNotification)]
+#[notification(method = "_local-assistant/online")]
+#[serde(rename_all = "camelCase")]
+struct UsesOnline {
+    session_id: SessionId,
+    address: String,
+    model: String,
+}
+
 /// The person must know that the assistant does not remember everything.
 #[derive(Clone, Debug, Serialize, Deserialize, JsonRpcNotification)]
 #[notification(method = "_local-assistant/forgotten")]
@@ -109,6 +159,14 @@ struct Progress {
 struct Forgotten {
     session_id: SessionId,
     count: usize,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, JsonRpcNotification)]
+#[notification(method = "_local-assistant/not-kept")]
+#[serde(rename_all = "camelCase")]
+struct NotKept {
+    session_id: SessionId,
+    reason: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, JsonRpcResponse)]
@@ -128,6 +186,9 @@ struct ModelState {
     is_present: bool,
     /// The settings use this model.
     is_chosen: bool,
+    /// Service that receives the conversation. Absent: the model is on the computer.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    online: Option<String>,
 }
 
 type Connection = ConnectionTo<Client>;
@@ -149,10 +210,12 @@ fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
 struct Session {
     id: SessionId,
     assistant: Mutex<Assistant>,
+    place: Mutex<Place>,
     servers: Servers,
     /// Stop of the request in progress.
     turn: Mutex<Option<Stop>>,
     model: Mutex<String>,
+    application: String,
 }
 
 struct Service {
@@ -160,9 +223,10 @@ struct Service {
     session: Mutex<Option<Arc<Session>>>,
     /// Models without a conversation, ready for the next one.
     opened: Mutex<Opened>,
-    count: AtomicUsize,
     has_forms: AtomicBool,
     downloads: Mutex<HashMap<String, Stop>>,
+    /// Name of the last application that opened a conversation.
+    application: Mutex<String>,
 }
 
 /// One request. The conversation is free again when it ends, even after a failure.
@@ -233,15 +297,78 @@ impl Service {
                 bytes: model.bytes,
                 is_present: self.config.store.is_present(model),
                 is_chosen: chosen.all().any(|own| own.id == model.id),
+                online: None,
             })
+            .chain(self.online_state()?)
             .collect();
         Ok(ModelsResponse { models })
     }
 
-    /// The conversation models on the computer: the person can change during a session.
+    /// The online model, if the application allows it. Present: the person agreed.
+    fn online_state(&self) -> Result<Option<ModelState>, Error> {
+        if !online::is_allowed(&self.config) {
+            return Ok(None);
+        }
+        let address = online::service(&self.config).map_err(failure)?;
+        Ok(Some(ModelState {
+            id: ONLINE.into(),
+            role: Role::Conversation,
+            name: self.config.layered.settings.online.model.clone(),
+            publisher: address.clone(),
+            license: String::new(),
+            bytes: 0,
+            is_present: self.is_online_accepted(&lock(&self.application))?,
+            is_chosen: online::is_chosen(&self.config),
+            online: Some(address),
+        }))
+    }
+
+    fn is_online_accepted(&self, application: &str) -> Result<bool, Error> {
+        online::is_accepted(&self.config, application).map_err(failure)
+    }
+
+    /// Without the agreement of the person, the application receives what it must show them.
+    fn check_online(&self, application: &str) -> Result<(), Error> {
+        online::service(&self.config).map_err(|error| refused(error.to_string()))?;
+        if self.is_online_accepted(application)? {
+            return Ok(());
+        }
+        let warning = online::warning(&self.config).map_err(failure)?;
+        Err(refused(json!({ "onlineModel": warning })))
+    }
+
+    fn accept_online(&self, request: &AcceptOnline) -> Result<OnlineResponse, Error> {
+        let AcceptOnline {
+            application,
+            address,
+            key,
+        } = request;
+        online::accept(&self.config, application, address, key.as_deref())
+            .map_err(|error| refused(format!("{error:#}")))?;
+        Ok(OnlineResponse {})
+    }
+
+    /// The conversation in progress stops too, if it uses the service.
+    fn refuse_online(&self, request: &RefuseOnline) -> Result<OnlineResponse, Error> {
+        let uses = |session: &mut Arc<Session>| {
+            session.application == request.application && *lock(&session.model) == ONLINE
+        };
+        if let Some(session) = lock(&self.session).take_if(uses) {
+            session.stop();
+        }
+        online::refuse(&self.config, &request.application)
+            .map_err(|error| failure(format!("{error:#}")))?;
+        Ok(OnlineResponse {})
+    }
+
+    /// The conversation models that are ready: the person can change during a session.
     fn options(&self, current: &str) -> Vec<SessionConfigOption> {
+        let online = self.online_state().ok().flatten();
+        let online = online.filter(|model| model.is_present);
         let models: Vec<_> = engine::present(&self.config)
-            .map(|model| SessionConfigSelectOption::new(model.id.clone(), model.name.clone()))
+            .map(|model| (model.id.clone(), model.name.clone()))
+            .chain(online.map(|model| (model.id, model.name)))
+            .map(|(id, name)| SessionConfigSelectOption::new(id, name))
             .collect();
         vec![SessionConfigOption::select(
             MODEL,
@@ -251,7 +378,76 @@ impl Service {
         )]
     }
 
-    fn open(&self, request: NewSessionRequest) -> Result<NewSessionResponse, Error> {
+    /// The kept conversations of an application. The last one opened, if the message names none.
+    fn list(&self, request: &ListSessionsRequest) -> Result<ListSessionsResponse, Error> {
+        let meta = request.meta.as_ref();
+        let name = meta
+            .and_then(|meta| meta.get(NAME))
+            .and_then(Value::as_str)
+            .map_or_else(|| lock(&self.application).clone(), String::from);
+        let all = kept::list(&self.config).map_err(failure)?;
+        let all = all.into_iter().filter_map(|own| {
+            let about = own.about.filter(|about| about.application == name)?;
+            Some(
+                SessionInfo::new(own.id, "/")
+                    .title(shown(&about.title))
+                    .updated_at(about.changed.to_string()),
+            )
+        });
+        Ok(ListSessionsResponse::new(all.collect()))
+    }
+
+    /// The conversation in progress ends too: its next answer would write the file again.
+    fn delete(&self, request: &DeleteSessionRequest) -> Result<DeleteSessionResponse, Error> {
+        let is_own = |session: &mut Arc<Session>| session.id == request.session_id;
+        // Apart: a stop or an answer of the application needs the session while this one waits.
+        let session = lock(&self.session).take_if(is_own);
+        if let Some(session) = &session {
+            session.stop();
+            // A request in progress writes the file when it ends.
+            let _assistant = lock(&session.assistant);
+            lock(&session.place).leave();
+        }
+        match kept::delete(&self.config, &request.session_id.to_string()) {
+            Err(error) => Err(failure(format!("{error:#}"))),
+            // An open conversation can have no file yet.
+            Ok(false) if session.is_none() => Err(refused(format!(
+                "no conversation has the name {}",
+                request.session_id
+            ))),
+            Ok(_) => Ok(DeleteSessionResponse::new()),
+        }
+    }
+
+    /// Continues a kept conversation. The application first receives all that was said.
+    fn load(
+        &self,
+        request: LoadSessionRequest,
+        link: &Connection,
+    ) -> Result<LoadSessionResponse, Error> {
+        let id = request.session_id.clone();
+        let new = NewSessionRequest::new(request.cwd)
+            .mcp_servers(request.mcp_servers)
+            .meta(request.meta);
+        let (opened, said) = self.open(new, Some(&id.to_string()))?;
+        for own in said {
+            let chunk = |text: String| ContentChunk::new(ContentBlock::from(text));
+            let update = match own {
+                Said::Person(text) => SessionUpdate::UserMessageChunk(chunk(shown(&text))),
+                Said::Assistant(text) => SessionUpdate::AgentMessageChunk(chunk(text)),
+            };
+            let _ = link.send_notification(SessionNotification::new(id.clone(), update));
+        }
+        Ok(LoadSessionResponse::new()
+            .config_options(opened.config_options)
+            .meta(opened.meta))
+    }
+
+    fn open(
+        &self,
+        request: NewSessionRequest,
+        former: Option<&str>,
+    ) -> Result<(NewSessionResponse, Vec<Said>), Error> {
         let own = request
             .meta
             .as_ref()
@@ -271,10 +467,23 @@ impl Service {
             }
             None => engine::unnamed(),
         };
+        lock(&self.application).clone_from(&application.name);
+        let name = application.name.clone();
+        let read = || match former {
+            Some(id) => Place::open(&self.config, id, &name)
+                .map(|(place, conversation)| (place, Some(conversation)))
+                .map_err(|error| refused(format!("{error:#}"))),
+            None => Ok((Place::new(&name), None)),
+        };
+        // Refused before the conversation in progress ends.
+        read()?;
         let mut missing = self.models()?.models;
-        missing.retain(|model| model.is_chosen && !model.is_present);
+        missing.retain(|model| model.is_chosen && !model.is_present && model.online.is_none());
         if !missing.is_empty() {
             return Err(refused(json!({ "missingModels": missing })));
+        }
+        if online::is_chosen(&self.config) {
+            self.check_online(&name)?;
         }
         let mut opened = lock(&self.opened);
         // The former conversation ends. Its model stays open, but keeps nothing of it.
@@ -282,15 +491,25 @@ impl Service {
         if let Some(old) = old {
             old.stop();
             // Waits for the end of its request.
-            let talk = lock(&old.assistant).release();
+            let mut assistant = lock(&old.assistant);
+            let talk = assistant.release();
+            lock(&old.place).leave();
+            drop(assistant);
             if *lock(&old.model) == self.config.layered.settings.models.conversation {
                 opened.talk = talk;
             }
         }
+        // Read now: the request that just ended could have written in this same conversation.
+        let (place, conversation) = read()?;
         let runtime = Handle::current();
         let (connected, models) = std::thread::scope(|scope| {
-            let connected =
-                scope.spawn(|| runtime.block_on(mcp::connect(servers, self.config.language())));
+            let connected = scope.spawn(|| {
+                runtime.block_on(mcp::connect(
+                    servers,
+                    self.config.language(),
+                    &self.config.log,
+                ))
+            });
             let models = opened.open(&self.config);
             (connected.join(), models)
         });
@@ -301,15 +520,20 @@ impl Service {
             connected.servers.forget(&action.id);
         }
         application.extend(connected.actions);
-        let assistant = opened.join(&self.config, application).map_err(|error| {
+        let mut assistant = opened.join(&self.config, application).map_err(|error| {
             // A model that failed must not serve again.
             *opened = Opened::default();
             failure(error)
         })?;
-        let id = SessionId::new(format!(
-            "session-{}",
-            self.count.fetch_add(1, Ordering::Relaxed)
-        ));
+        let said = match conversation {
+            Some(conversation) => {
+                let said = conversation.said.clone();
+                assistant.resume(conversation).map_err(failure)?;
+                said
+            }
+            None => Vec::new(),
+        };
+        let id = SessionId::new(place.id.clone());
         let model = self.config.layered.settings.models.conversation.clone();
         let options = self.options(&model);
         *lock(&self.session) = Some(Arc::new(Session {
@@ -318,12 +542,15 @@ impl Service {
             servers: connected.servers,
             turn: Mutex::default(),
             model: Mutex::new(model),
+            application: name.clone(),
+            place: Mutex::new(place),
         }));
         let problems: Vec<_> = connected.problems.iter().map(|text| shown(text)).collect();
         let problems = Map::from_iter([("local-assistant/problems".into(), json!(problems))]);
-        Ok(NewSessionResponse::new(id)
+        let opened = NewSessionResponse::new(id)
             .config_options(options)
-            .meta(problems))
+            .meta(problems);
+        Ok((opened, said))
     }
 
     fn prompt(
@@ -349,7 +576,18 @@ impl Service {
             language: self.config.language(),
             calls: 0,
         };
-        let answer = lock(&session.assistant).ask(&texts.join("\n"), &mut person, stop);
+        let mut assistant = lock(&session.assistant);
+        let log = &self.config.log;
+        let answer = log.ask(&mut assistant, &texts.join("\n"), &mut person, stop);
+        let kept = lock(&session.place).save(&self.config, assistant.kept());
+        drop(assistant);
+        if let Err(error) = kept {
+            log.failed("notKept", &error);
+            let _ = link.send_notification(NotKept {
+                session_id: session.id.clone(),
+                reason: format!("{error:#}"),
+            });
+        }
         match answer {
             Ok(_) => Ok(PromptResponse::new(StopReason::EndTurn)),
             Err(AssistantError::Stopped) => Ok(PromptResponse::new(StopReason::Cancelled)),
@@ -370,16 +608,27 @@ impl Service {
         if request.config_id.to_string() != MODEL {
             return Err(refused("unknown option"));
         }
-        let model = engine::chosen(&self.config.catalog, &id, Role::Conversation)
-            .map_err(|error| refused(error.to_string()))?;
-        if !self.config.store.is_present(model) {
-            return Err(refused("this model is not on this computer"));
+        if id == ONLINE {
+            self.check_online(&session.application)?;
+        } else {
+            let model = engine::chosen(&self.config.catalog, &id, Role::Conversation)
+                .map_err(|error| refused(error.to_string()))?;
+            if !self.config.store.is_present(model) {
+                return Err(refused("this model is not on this computer"));
+            }
         }
         let Ok(mut assistant) = session.assistant.try_lock() else {
             return Err(refused("a request is already in progress"));
         };
         let mut current = lock(&session.model);
-        engine::switch(&self.config, &mut assistant, &mut current, &id).map_err(failure)?;
+        engine::switch(
+            &self.config,
+            &session.application,
+            &mut assistant,
+            &mut current,
+            &id,
+        )
+        .map_err(failure)?;
         Ok(SetSessionConfigOptionResponse::new(self.options(&id)))
     }
 
@@ -702,6 +951,13 @@ impl Host for Remote<'_> {
                     fields,
                 )));
             }
+            Event::Online(OnlineUse { address, model, .. }) => {
+                let _ = self.link.send_notification(UsesOnline {
+                    session_id: self.session.id.clone(),
+                    address,
+                    model,
+                });
+            }
             Event::Forgotten(count) => {
                 let session_id = self.session.id.clone();
                 let _ = self.link.send_notification(Forgotten { session_id, count });
@@ -732,9 +988,9 @@ pub async fn serve(config: Config) -> anyhow::Result<()> {
         config,
         session: Mutex::default(),
         opened: Mutex::default(),
-        count: AtomicUsize::new(1),
         has_forms: AtomicBool::new(false),
         downloads: Mutex::default(),
+        application: Mutex::default(),
     });
     macro_rules! with {
         ($name:ident) => {
@@ -750,6 +1006,11 @@ pub async fn serve(config: Config) -> anyhow::Result<()> {
     with!(downloaded);
     with!(cut);
     with!(removed);
+    with!(loaded);
+    with!(found);
+    with!(deleted);
+    with!(accepted);
+    with!(withdrawn);
     let ended = Agent
         .v1()
         .name("local-assistant")
@@ -764,6 +1025,12 @@ pub async fn serve(config: Config) -> anyhow::Result<()> {
                     InitializeResponse::new(request.protocol_version)
                         .agent_capabilities(
                             AgentCapabilities::new()
+                                .load_session(true)
+                                .session_capabilities(
+                                    SessionCapabilities::new()
+                                        .list(SessionListCapabilities::new())
+                                        .delete(SessionDeleteCapabilities::new()),
+                                )
                                 .mcp_capabilities(McpCapabilities::new().http(true)),
                         )
                         .agent_info(Implementation::new(
@@ -777,7 +1044,28 @@ pub async fn serve(config: Config) -> anyhow::Result<()> {
         .on_receive_request(
             async move |request: NewSessionRequest, responder, link: Connection| {
                 let server = opened.clone();
-                answer(&link, responder, move |_| server.open(request))
+                answer(&link, responder, move |_| Ok(server.open(request, None)?.0))
+            },
+            agent_client_protocol::on_receive_request!(),
+        )
+        .on_receive_request(
+            async move |request: LoadSessionRequest, responder, link: Connection| {
+                let server = loaded.clone();
+                answer(&link, responder, move |link| server.load(request, link))
+            },
+            agent_client_protocol::on_receive_request!(),
+        )
+        .on_receive_request(
+            async move |request: ListSessionsRequest, responder, link: Connection| {
+                let server = found.clone();
+                answer(&link, responder, move |_| server.list(&request))
+            },
+            agent_client_protocol::on_receive_request!(),
+        )
+        .on_receive_request(
+            async move |request: DeleteSessionRequest, responder, link: Connection| {
+                let server = deleted.clone();
+                answer(&link, responder, move |_| server.delete(&request))
             },
             agent_client_protocol::on_receive_request!(),
         )
@@ -816,6 +1104,20 @@ pub async fn serve(config: Config) -> anyhow::Result<()> {
         .on_receive_request(
             async move |request: RemoveModel, responder: Responder<ModelsResponse>, _link| {
                 responder.respond_with_result(removed.remove(&request.id))
+            },
+            agent_client_protocol::on_receive_request!(),
+        )
+        .on_receive_request(
+            async move |request: AcceptOnline, responder, link: Connection| {
+                let server = accepted.clone();
+                answer(&link, responder, move |_| server.accept_online(&request))
+            },
+            agent_client_protocol::on_receive_request!(),
+        )
+        .on_receive_request(
+            async move |request: RefuseOnline, responder, link: Connection| {
+                let server = withdrawn.clone();
+                answer(&link, responder, move |_| server.refuse_online(&request))
             },
             agent_client_protocol::on_receive_request!(),
         )

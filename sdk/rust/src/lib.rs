@@ -43,6 +43,9 @@ pub enum Error {
     /// The models chosen in the settings are not on this computer: ask the person, then download.
     #[error("missing models: {}", .0.iter().map(|model| model.id.as_str()).collect::<Vec<_>>().join(", "))]
     MissingModels(Vec<Model>),
+    /// The person did not agree to use the online model: show them the text, then call `accept_online`.
+    #[error("the online model is not accepted: {}", .0.address)]
+    OnlineNotAccepted(OnlineWarning),
     #[error("call open() first")]
     NotOpened,
     #[error("a request is already in progress")]
@@ -59,6 +62,9 @@ impl Error {
         let data = &error["data"];
         if let Ok(models) = Vec::deserialize(&data["missingModels"]) {
             return Self::MissingModels(models);
+        }
+        if let Ok(warning) = OnlineWarning::deserialize(&data["onlineModel"]) {
+            return Self::OnlineNotAccepted(warning);
         }
         let reason = data.as_str().or_else(|| error["message"].as_str());
         Self::Program(reason.unwrap_or("unknown error").to_owned())
@@ -192,23 +198,70 @@ impl<H: Host> LocalAssistant<H> {
         Ok(assistant)
     }
 
-    /// Opens the models, and starts an empty conversation. Fails with `MissingModels` if one is absent.
+    /// Opens the models, and starts an empty conversation. Fails with `MissingModels` if one is absent,
+    /// and with `OnlineNotAccepted` if the person must agree first.
     /// Gives the MCP servers that do not answer: the others work.
     pub async fn open(&self) -> Result<Vec<String>, Error> {
+        self.start_conversation(None).await
+    }
+
+    /// Continues a kept conversation, as `open`. All that was said arrives first in `Host::event`,
+    /// with `Event::Person` and `Event::Text`.
+    pub async fn resume(&self, conversation: &str) -> Result<Vec<String>, Error> {
+        self.start_conversation(Some(conversation.to_owned())).await
+    }
+
+    /// The kept conversations of this application, the most recent first.
+    pub async fn conversations(&self) -> Result<Vec<Conversation>, Error> {
+        let params = json!({ "_meta": { "local-assistant/name": self.options.application.name } });
+        let answer: Value = self.shared.link.request("session/list", params).await?;
+        let text = |own: &Value, name: &str| own[name].as_str().unwrap_or_default().to_owned();
+        let all = answer["sessions"].as_array().into_iter().flatten();
+        Ok(all
+            .map(|own| Conversation {
+                id: text(own, "sessionId"),
+                title: text(own, "title"),
+                changed: text(own, "updatedAt"),
+            })
+            .collect())
+    }
+
+    /// Deletes the file. The conversation closes if it is open.
+    pub async fn delete_conversation(&self, id: &str) -> Result<(), Error> {
+        let is_open = lock(&self.shared.session).as_deref() == Some(id);
+        if is_open {
+            self.stop();
+            *lock(&self.shared.session) = None;
+        }
+        // Sent now: a card that closes here does not stop it.
+        let params = json!({ "sessionId": id });
+        let done = self.shared.link.request::<Value>("session/delete", params);
+        done.await.map(drop)
+    }
+
+    async fn start_conversation(&self, former: Option<String>) -> Result<Vec<String>, Error> {
         let servers: Vec<_> = self.options.mcp_servers.iter().map(server_of).collect();
-        let params = json!({
+        let mut params = json!({
             "cwd": env::current_dir().unwrap_or_else(|_| env::temp_dir()),
             "mcpServers": servers,
             "_meta": { "local-assistant/application": self.options.application },
         });
-        // The program stops the former request: its card must not stay.
-        self.shared.close_card();
+        // Its card must not stay. Told to the program too: if it refuses this opening, the
+        // request would continue.
+        self.stop();
         let shared = self.shared.clone();
         // In its own task: `open` can be called from the card that it closes.
         let opening = tokio::spawn(async move {
-            let answer: Value = shared.link.request("session/new", params).await?;
-            let id = answer["sessionId"].as_str().ok_or(Error::NotOpened)?;
-            *lock(&shared.session) = Some(id.to_owned());
+            let method = match &former {
+                Some(id) => {
+                    params["sessionId"] = id.as_str().into();
+                    "session/load"
+                }
+                None => "session/new",
+            };
+            let answer: Value = shared.link.request(method, params).await?;
+            let id = former.or_else(|| answer["sessionId"].as_str().map(str::to_owned));
+            *lock(&shared.session) = Some(id.ok_or(Error::NotOpened)?);
             let problems = &answer["_meta"]["local-assistant/problems"];
             Ok(Vec::deserialize(problems).unwrap_or_default())
         });
@@ -284,7 +337,19 @@ impl<H: Host> LocalAssistant<H> {
         self.command("remove", json!({ "id": id })).await
     }
 
-    /// Stops the program: the conversation is erased and the memory is free.
+    /// The person agreed to send the conversation to this address, the one of `OnlineNotAccepted`.
+    /// The key goes to the protected storage of the system. Without a key, the present one stays.
+    pub async fn accept_online(&self, address: &str, key: Option<&str>) -> Result<(), Error> {
+        let params = json!({ "address": address, "key": key });
+        self.online("accept", params).await
+    }
+
+    /// Nothing leaves the computer any more. Open again if the conversation used the online model.
+    pub async fn refuse_online(&self) -> Result<(), Error> {
+        self.online("refuse", json!({})).await
+    }
+
+    /// Stops the program: the memory is free, and a conversation that is not kept is erased.
     pub async fn close(&self) {
         // First the link: a card closed by the end sends nothing.
         self.shared.link.cut();
@@ -299,6 +364,13 @@ impl<H: Host> LocalAssistant<H> {
             }
         });
         let _ = ending.await;
+    }
+
+    async fn online(&self, command: &str, mut params: Value) -> Result<(), Error> {
+        params["application"] = self.options.application.name.as_str().into();
+        let method = format!("_local-assistant/online/{command}");
+        self.shared.link.request::<Value>(&method, params).await?;
+        Ok(())
     }
 
     async fn command(&self, command: &str, params: Value) -> Result<Vec<Model>, Error> {
@@ -502,6 +574,17 @@ fn tell<H: Host>(host: &H, method: &str, mut params: Value) {
             let count = params["count"].as_u64().unwrap_or_default();
             host.event(Event::Forgotten { count });
         }
+        "_local-assistant/not-kept" => {
+            let reason = params["reason"].as_str().unwrap_or_default().to_owned();
+            host.event(Event::NotKept { reason });
+        }
+        "_local-assistant/online" => {
+            let text = |name: &str| params[name].as_str().unwrap_or_default().to_owned();
+            host.event(Event::Online {
+                address: text("address"),
+                model: text("model"),
+            });
+        }
         "_local-assistant/models/progress" => {
             if let Ok(progress) = Progress::deserialize(params) {
                 host.progress(progress);
@@ -520,6 +603,10 @@ fn event_of(mut update: Value) -> Option<Event> {
         "agent_message_chunk" => {
             let text = update["content"]["text"].as_str()?.to_owned();
             Some(Event::Text { text })
+        }
+        "user_message_chunk" => {
+            let text = update["content"]["text"].as_str()?.to_owned();
+            Some(Event::Person { text })
         }
         "tool_call" => Some(Event::Started {
             id: text("toolCallId"),

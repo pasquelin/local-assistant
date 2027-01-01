@@ -167,6 +167,15 @@ impl Toolbox {
         self.cards.clear();
     }
 
+    pub const fn memory(&self) -> &Memory {
+        &self.memory
+    }
+
+    /// Takes what a former conversation taught.
+    pub fn remember(&mut self, memory: Memory) {
+        self.memory = memory;
+    }
+
     /// A new request of the person: they can ask for the same change again.
     pub fn begin(&mut self, request: &str) {
         self.done.clear();
