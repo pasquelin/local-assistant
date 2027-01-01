@@ -7,6 +7,7 @@ use local_assistant_core::{
     Approval, ApprovalReply, Event, Host, Language, Question, Stop, values::Values,
 };
 use local_assistant_library::{Library, application};
+use local_assistant_models::computes_on;
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
@@ -120,7 +121,12 @@ fn middle(mut times: Vec<Duration>) -> f32 {
         .map_or(0.0, Duration::as_secs_f32)
 }
 
-pub fn run(config: &Config, names: &[String], details: bool) -> anyhow::Result<()> {
+pub fn run(
+    config: &Config,
+    names: &[String],
+    first: Option<usize>,
+    details: bool,
+) -> anyhow::Result<()> {
     let sets: Vec<Set> = serde_json::from_str(SETS)?;
     if let Some(unknown) = names
         .iter()
@@ -128,6 +134,7 @@ pub fn run(config: &Config, names: &[String], details: bool) -> anyhow::Result<(
     {
         bail!("unknown set: {unknown}");
     }
+    println!("computes on {}", computes_on()?.join(", "));
     for set in sets
         .iter()
         .filter(|set| names.is_empty() || names.contains(&set.name))
@@ -138,7 +145,9 @@ pub fn run(config: &Config, names: &[String], details: bool) -> anyhow::Result<(
         let mut assistant = engine::open(&own, application()?)?;
         let opening = start.elapsed().as_secs_f32();
         let (mut right, mut steps, mut firsts, mut totals) = (0, 0, Vec::new(), Vec::new());
-        for case in &set.cases {
+        let cases =
+            &set.cases[..first.map_or(set.cases.len(), |own| own.clamp(1, set.cases.len()))];
+        for case in cases {
             assistant.clear()?;
             let mut person = Person {
                 library: Library::new()?,
@@ -167,8 +176,8 @@ pub fn run(config: &Config, names: &[String], details: bool) -> anyhow::Result<(
         println!(
             "{}: {right}/{} right, {:.1} steps, first text {:.1} s, whole answer {:.1} s, opening {opening:.1} s",
             set.name,
-            set.cases.len(),
-            steps as f32 / set.cases.len() as f32,
+            cases.len(),
+            steps as f32 / cases.len() as f32,
             middle(firsts),
             middle(totals),
         );

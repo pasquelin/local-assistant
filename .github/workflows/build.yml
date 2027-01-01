@@ -1,0 +1,113 @@
+name: build
+
+# Builds the files of a release, the program of each system and the SDK for TypeScript, then uses them.
+on:
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+      # The oldest Linux of the program is the one of its machine.
+      systems:
+        default: '["macos-latest", "ubuntu-24.04", "windows-latest"]'
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  program:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(inputs.systems) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      VERSION: ${{ inputs.version }}
+      VULKAN: 1.4.341.1
+      VULKAN_SHA256: bcf2d75aa9556889ab974858666e20b3655b6055a0db704ccb47279ff33b5bfe
+    steps:
+      # A file of llama.cpp has a path longer than the default limit of Windows.
+      - if: runner.os == 'Windows'
+        run: git config --global core.longpaths true
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y glslc libvulkan-dev spirv-headers
+      - if: runner.os == 'Windows'
+        run: |
+          curl -sSfLo "$RUNNER_TEMP/vulkan.exe" "https://sdk.lunarg.com/sdk/download/$VULKAN/windows/vulkansdk-windows-X64-$VULKAN.exe"
+          echo "$VULKAN_SHA256 *$RUNNER_TEMP/vulkan.exe" | sha256sum -c
+          "$RUNNER_TEMP/vulkan.exe" --accept-licenses --default-answer --confirm-command install
+          echo "VULKAN_SDK=C:/VulkanSDK/$VULKAN" >> "$GITHUB_ENV"
+          echo "C:/VulkanSDK/$VULKAN/Bin" >> "$GITHUB_PATH"
+      # No cache: what is published comes only from this commit.
+      - run: cargo build --workspace --locked
+      - run: cargo test --workspace --locked
+      - run: scripts/package.sh "$VERSION"
+        env:
+          # The shaders of Vulkan need short paths on Windows.
+          CARGO_TARGET_DIR: ${{ runner.os == 'Windows' && 'C:/t' || 'target' }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: program-${{ runner.os }}
+          path: out
+          if-no-files-found: error
+
+  sdk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: cargo build --locked -p local-assistant -p local-assistant-replay
+      - run: |
+          cp LICENSE sdk/typescript/
+          mkdir out
+          cd sdk/typescript
+          npm ci
+          npm run build
+          npm test
+          npm pack --pack-destination ../../out
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sdk
+          path: out
+          if-no-files-found: error
+
+  # As a person does: a new machine, the real models, a real request.
+  request:
+    needs: program
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: program-${{ runner.os }}
+      - run: |
+          if [ "$RUNNER_OS" = Windows ]; then 7z x -bso0 ./*.zip; else tar -xzf ./*.tar.gz; fi
+          ./local-assistant --version
+          ./local-assistant models download
+      - run: |
+          time ./local-assistant bench tuning-en --first 4 --details | tee result
+          # One request can fail from one measure to the next.
+          grep -E ' (3|4)/4 right' result

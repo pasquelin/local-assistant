@@ -33,7 +33,7 @@ Each language has its own sets. The sets of an application stay in its own repos
 
 ## What each measurement writes
 
-`local-assistant bench` writes the accuracy, the number of steps, the median time before the first text, the median time of the answer and the opening time.
+`local-assistant bench` writes the accuracy, the number of steps, the median time before the first text, the median time of the answer and the opening time. It first says what computes: a graphics card, or the processor. `--first 4` runs only the first four requests of each set.
 A request is right if the expected action is executed, with the expected values, and if nothing else changes.
 Time is measured on an idle computer.
 
