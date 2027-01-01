@@ -87,6 +87,11 @@ impl Folders {
 }
 
 impl Config {
+    /// Who has the conversations, the agreements and the files. A page can give any name: its address counts.
+    pub fn owner<'a>(&'a self, application: &'a str) -> &'a str {
+        self.page.as_deref().unwrap_or(application)
+    }
+
     /// `is_served`: an application speaks to the program, even if it gives no settings.
     pub fn read(common: &Common, is_served: bool) -> anyhow::Result<Self> {
         let folders = Folders::find()?;

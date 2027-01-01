@@ -15,7 +15,7 @@ use tokio::{
 use tokio_tungstenite::{
     WebSocketStream, accept_hdr_async_with_config,
     tungstenite::{
-        Message,
+        self, Message,
         handshake::server::{ErrorResponse, Request, Response},
         http::{HeaderValue, StatusCode, header},
         protocol::WebSocketConfig,
@@ -23,7 +23,7 @@ use tokio_tungstenite::{
 };
 use url::{Host, Url};
 
-use crate::{config::Config, online, terminal};
+use crate::{config::Config, menu, online, terminal};
 
 /// Name of the protocol. The token comes after it: a page can give no other header.
 const PROTOCOL: &str = "local-assistant";
@@ -64,11 +64,12 @@ pub async fn serve(
 ) -> anyhow::Result<()> {
     let mut page = Url::parse(page).context("the address of the page is wrong")?;
     let origin = origin(&page)?;
-    if online::is_chosen(&config) {
+    let is_chosen = online::is_chosen(&config);
+    if is_chosen || (online::is_allowed(&config) && menu::is_possible()) {
         // The page cannot accept it: each request can cost money to the person.
         let own = origin.clone();
-        let agreed = tokio::task::spawn_blocking(move || terminal::agreed(&config, &own));
-        if !agreed.await?? {
+        let agreed = tokio::task::spawn_blocking(move || terminal::agreed(&config, &own)).await??;
+        if is_chosen && !agreed {
             return Ok(());
         }
     }
@@ -195,6 +196,9 @@ async fn exchange(
                     // In JSON, an end of line is only a space.
                     let line = text.replace(['\n', '\r'], " ") + "\n";
                     input.write_all(line.as_bytes()).await?;
+                }
+                Some(Err(tungstenite::Error::Capacity(error))) => {
+                    return Err(error).context("the page sent too much at once");
                 }
                 // A tab that closes often says nothing.
                 Some(Ok(Message::Close(_)) | Err(_)) | None => return Ok(()),

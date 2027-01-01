@@ -71,7 +71,8 @@ A page is not an installed program. It has fewer rights:
 
 - it gives no setting and no MCP server, because it could start programs or reach the local network;
 - its conversations and its agreements are linked to its address, whatever the name that it gives;
-- it cannot accept an online model: the person does it in the window of the service;
+- it cannot accept an online model: the person does it in the window of the service, when it starts;
+- it deletes no model, and downloads only the chosen ones: the other applications use the same files;
 - another assistant does not receive its actions, even with `mcp.serve`.
 
 The link contains the token after `#`: the browser does not send this part to the site. But the scripts of the page can read it. Serve only a page that you trust.

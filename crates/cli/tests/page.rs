@@ -120,18 +120,18 @@ impl Page {
     }
 }
 
-/// The person accepts the online model for this application, or for this page.
-fn agree(home: &Path, application: &str) {
+/// The person accepts or refuses the online model, outside the page.
+fn online(home: &Path, choice: &str, application: &str) {
     let own = json!({ "application": application, "address": "http://127.0.0.1:9" });
     let mut program = Program::start(home, Some(&settings()));
-    let (answer, _) = program.ask("_local-assistant/online/accept", own);
+    let (answer, _) = program.ask(&format!("_local-assistant/online/{choice}"), own);
     assert!(answer["result"].is_object(), "{answer}");
 }
 
 #[test]
 fn only_the_page_with_the_token_comes_in() {
     let home = tempfile::tempdir().unwrap();
-    agree(home.path(), PAGE);
+    online(home.path(), "accept", PAGE);
     let service = Service::start(home.path());
     let token = service.token.as_str();
     for (host, page, token) in [
@@ -163,15 +163,18 @@ fn a_page_starts_no_program_and_sees_only_what_is_its_own() {
         "conversation": { "said": [], "messages": [], "memory": { "known": [], "names": {} } },
     });
     std::fs::write(&file, kept.to_string()).unwrap();
-    agree(home.path(), "Library");
-    agree(home.path(), PAGE);
+    // Only for the page: the name that it gives changes nothing.
+    online(home.path(), "accept", PAGE);
     let service = Service::start(home.path());
     let mut page = service.page();
     let server =
         json!({ "name": "a", "command": "touch", "args": [home.path().join("made")], "env": [] });
     let refused = page.open(json!([server]));
     assert!(refused["error"].to_string().contains("MCP"), "{refused}");
-    assert!(page.open(json!([]))["result"]["sessionId"].is_string());
+    let opened = page.open(json!([]));
+    let session = opened["result"]["sessionId"].clone();
+    assert!(session.is_string(), "{opened}");
+    online(home.path(), "accept", "Library");
 
     let list = page.ask(
         "session/list",
@@ -184,6 +187,14 @@ fn a_page_starts_no_program_and_sees_only_what_is_its_own() {
         "{deleted}"
     );
     assert!(file.exists() && !home.path().join("made").exists());
+    // A refusal elsewhere stops the conversation that is open.
+    online(home.path(), "refuse", PAGE);
+    let prompt = json!([{ "type": "text", "text": "Which loans are late?" }]);
+    let stopped = page.ask(
+        "session/prompt",
+        json!({ "sessionId": session, "prompt": prompt }),
+    );
+    assert!(stopped.to_string().contains("does not agree"), "{stopped}");
     // Its refusal keeps the agreement of the application, and no other assistant reaches it.
     let agreement = json!({ "application": "Library", "address": "http://127.0.0.1:9" });
     page.ask("_local-assistant/online/refuse", agreement.clone());
@@ -192,4 +203,10 @@ fn a_page_starts_no_program_and_sees_only_what_is_its_own() {
     let accepted = page.ask("_local-assistant/online/accept", agreement);
     assert!(accepted["error"].is_object() && page.open(json!([]))["error"].is_object());
     assert!(!home.path().join("data/open").exists());
+    // The other applications use the same models.
+    for action in ["remove", "download"] {
+        let method = format!("_local-assistant/models/{action}");
+        let refused = page.ask(&method, json!({ "id": "qwen3.5-4b" }));
+        assert!(refused["error"].is_object(), "{refused}");
+    }
 }

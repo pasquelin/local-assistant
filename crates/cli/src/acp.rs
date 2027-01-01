@@ -349,12 +349,6 @@ impl Service {
         Err(refused(json!({ "onlineModel": warning })))
     }
 
-    /// Who has the conversations and the agreements. A page can give any name: its address counts.
-    fn owner(&self, application: &str) -> String {
-        let page = self.config.page.as_deref();
-        page.unwrap_or(application).to_string()
-    }
-
     fn accept_online(&self, request: &AcceptOnline) -> Result<OnlineResponse, Error> {
         let AcceptOnline {
             application,
@@ -371,15 +365,14 @@ impl Service {
 
     /// The conversation in progress stops too, if it uses the service.
     fn refuse_online(&self, request: &RefuseOnline) -> Result<OnlineResponse, Error> {
-        let application = self.owner(&request.application);
+        let application = self.config.owner(&request.application);
         let uses = |session: &mut Arc<Session>| {
             session.application == application && *lock(&session.model) == ONLINE
         };
         if let Some(session) = lock(&self.session).take_if(uses) {
             session.stop();
         }
-        online::refuse(&self.config, &application)
-            .map_err(|error| failure(format!("{error:#}")))?;
+        online::refuse(&self.config, application).map_err(|error| failure(format!("{error:#}")))?;
         Ok(OnlineResponse {})
     }
 
@@ -406,7 +399,10 @@ impl Service {
         let name = meta
             .and_then(|meta| meta.get(NAME))
             .and_then(Value::as_str)
-            .map_or_else(|| lock(&self.application).clone(), |name| self.owner(name));
+            .map_or_else(
+                || lock(&self.application).clone(),
+                |name| self.config.owner(name).to_string(),
+            );
         let all = kept::list(&self.config).map_err(failure)?;
         let all = all.into_iter().filter_map(|own| {
             let about = own.about.filter(|about| about.application == name)?;
@@ -500,7 +496,7 @@ impl Service {
             }
             None => engine::unnamed(),
         };
-        let name = self.owner(&application.name);
+        let name = self.config.owner(&application.name).to_string();
         lock(&self.application).clone_from(&name);
         let read = || match former {
             Some(id) => Place::open(&self.config, id, &name)
@@ -700,6 +696,12 @@ impl Service {
 
     fn download(&self, id: &str, link: &Connection) -> Result<ModelsResponse, Error> {
         let model = self.model(id)?;
+        if self.config.page.is_some() {
+            let chosen = Chosen::new(&self.config.catalog, &self.config.layered.settings);
+            if chosen.map_err(failure)?.all().all(|own| own.id != id) {
+                return Err(refused("a page downloads only the chosen models"));
+            }
+        }
         let stop = Stop::default();
         {
             let mut downloads = lock(&self.downloads);
@@ -727,6 +729,9 @@ impl Service {
     }
 
     fn remove(&self, id: &str) -> Result<ModelsResponse, Error> {
+        if self.config.page.is_some() {
+            return Err(refused("the other applications use the same models"));
+        }
         let model = self.model(id)?;
         self.config.store.remove(model).map_err(failure)?;
         self.models()

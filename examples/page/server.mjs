@@ -25,10 +25,10 @@ const POLICY = [
 ].join('; ')
 
 export const server = createServer(async (request, response) => {
-  const { pathname } = new URL(request.url, 'http://localhost')
-  const file = pathname === '/' ? 'examples/page/index.html' : pathname.slice(1)
-  const type = TYPES[path.extname(file)]
   try {
+    const { pathname } = new URL(request.url, 'http://localhost')
+    const file = pathname === '/' ? 'examples/page/index.html' : pathname.slice(1)
+    const type = TYPES[path.extname(file)]
     if (!type || !PLACES.some(place => file.startsWith(place))) throw new Error('not a file of the page')
     const content = await readFile(path.join(root, file))
     response.writeHead(200, { 'content-type': type, 'content-security-policy': POLICY }).end(content)

@@ -71,7 +71,8 @@ Une page n'est pas un programme installé. Elle a moins de droits :
 
 - elle ne donne aucun réglage ni serveur MCP, car elle pourrait lancer des programmes ou joindre le réseau local ;
 - ses conversations et ses accords sont liés à son adresse, quel que soit le nom qu'elle donne ;
-- elle ne peut pas accepter un modèle en ligne : la personne le fait dans la fenêtre du service ;
+- elle ne peut pas accepter un modèle en ligne : la personne le fait dans la fenêtre du service, à son démarrage ;
+- elle n'efface aucun modèle, et télécharge seulement ceux qui sont choisis : les autres applications emploient les mêmes fichiers ;
 - un autre assistant ne reçoit pas ses actions, même avec `mcp.serve`.
 
 Le lien contient le jeton après `#` : le navigateur n'envoie pas cette partie au site. Mais les scripts de la page peuvent la lire. Sers seulement une page de confiance.

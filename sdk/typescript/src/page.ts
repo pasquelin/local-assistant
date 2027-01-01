@@ -21,10 +21,13 @@ export class NotLinked extends Error {
   }
 }
 
+/** Port and token. Another form could lead to another computer, whose server would command the page. */
+const LINK = /^(\d{1,5})\.([\da-f-]{36})$/
+
 /** The link stays for this tab only, and leaves the address bar. */
 const takeLink = (): string | null => {
   const given = new URLSearchParams(location.hash.slice(1)).get(NAME)
-  if (given) {
+  if (given && LINK.test(given)) {
     sessionStorage.setItem(NAME, given)
     history.replaceState(history.state, '', location.pathname + location.search)
   }
@@ -35,8 +38,8 @@ const takeLink = (): string | null => {
 export class LocalAssistant extends Assistant {
   /** Joins the assistant. Throws `NotLinked` if it does not answer. */
   static async connect(options: PageOptions): Promise<LocalAssistant> {
-    const [port, token] = (options.link ?? takeLink() ?? '').split('.')
-    if (!port || !token) throw new NotLinked()
+    const [, port, token] = LINK.exec(options.link ?? takeLink() ?? '') ?? []
+    if (!port || !token || Number(port) > 65_535) throw new NotLinked()
     const socket = new WebSocket(`ws://127.0.0.1:${port}`, [NAME, token])
     const ended = new Promise<void>(resolve => {
       socket.addEventListener('close', () => resolve(), { once: true })

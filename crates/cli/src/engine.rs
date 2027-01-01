@@ -107,7 +107,7 @@ impl Opened {
     /// Gives the models to one conversation.
     pub fn join(&mut self, config: &Config, application: Application) -> anyhow::Result<Assistant> {
         if online::is_chosen(config) {
-            let talk = online::open(config, &application.name);
+            let talk = online::open(config, config.owner(&application.name));
             self.talk = Some(talk.inspect_err(|error| config.log.failed("models", error))?);
         }
         self.assemble(config, application)
@@ -131,7 +131,7 @@ impl Opened {
         let models = Models {
             talk: self.talk.take().unwrap_or_else(|| Box::new(Closed)),
             meaning: meaning
-                .map(|(model, open)| cached(config, model, &open, &application.name))
+                .map(|(model, open)| cached(config, model, &open, config.owner(&application.name)))
                 .transpose()?,
             rank: self
                 .rank
