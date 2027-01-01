@@ -49,6 +49,7 @@ L'assistant n'a aucun droit propre. Il agit avec la session de la personne. L'ap
 - Le journal est éteint par défaut. Il ne quitte jamais l'ordinateur.
 - Il contient les noms des actions et des serveurs MCP, les heures et les résultats. Il ne contient ni demande, ni valeur, ni réponse, ni texte d'erreur, ni clé.
 - `log.exchanges` ajoute les demandes, les valeurs, les réponses et les textes d'erreur. Des données personnelles restent alors dans le fichier. Le programme montre un avertissement à chaque départ.
+- `log.training` garde dans `training.jsonl` chaque texte que le modèle local lit et écrit : demandes, données de l'application, documents et réponses. Ce fichier grandit sans limite. Le programme affiche un avertissement à chaque démarrage. Pour l'effacer, supprime-le.
 - Seul l'utilisateur de la session peut lire le fichier. Pour l'effacer, supprime `log.jsonl` et `log.old.jsonl`.
 
 ## Un autre assistant

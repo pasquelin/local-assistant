@@ -49,6 +49,7 @@ The assistant has no rights of its own. It acts with the session of the person. 
 - The log is off by default. It never leaves the computer.
 - It contains the names of the actions and of the MCP servers, the times and the results. It contains no request, no value, no answer, no error text and no key.
 - `log.exchanges` adds the requests, the values, the answers and the error texts. Personal data then stays in the file. The program shows a warning at each start.
+- `log.training` keeps every text that the local model reads and writes in `training.jsonl`: requests, data of the application, documents and answers. This file grows without limit. The program shows a warning at each start. To erase it, delete it.
 - Only the user of the session can read the file. To erase it, delete `log.jsonl` and `log.old.jsonl`.
 
 ## Another assistant

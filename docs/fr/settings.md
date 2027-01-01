@@ -137,6 +137,7 @@ local-assistant --set online.allowed=true --set models.conversation=online
 |---|---|---|
 | `log.enabled` | `false` | Écrit ce qui s'est passé dans un fichier de cet ordinateur |
 | `log.exchanges` | `false` | Ajoute les demandes, les valeurs et les réponses |
+| `log.training` | `false` | Garde, dans `training.jsonl`, tout ce que le modèle local lit et écrit, pour l'[entraîner](https://github.com/pasquelin/local-assistant-training) |
 
 ```json
 { "log": { "enabled": true } }

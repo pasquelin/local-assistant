@@ -256,7 +256,12 @@ pub struct LlamaTalk {
 }
 
 impl LlamaTalk {
-    pub fn open(file: PathBuf, lora: Option<LoraFile>, context: u32) -> Result<Self, ModelError> {
+    pub fn open(
+        file: PathBuf,
+        lora: Option<LoraFile>,
+        context: u32,
+        on_exchange: Option<OnExchange>,
+    ) -> Result<Self, ModelError> {
         let (worker, opened) = Worker::start(move |jobs, ready| {
             let params = || {
                 LlamaContextParams::default()
@@ -274,6 +279,9 @@ impl LlamaTalk {
                 .send(Ok(template.to_string().map_err(failure)?))
                 .map_err(failure)?;
             let mut writer = Writer {
+                memory: Vec::new(),
+                rules_read: Vec::new(),
+                on_exchange,
                 model: &model,
                 context,
                 position: 0,
@@ -382,12 +390,30 @@ impl Talk for LlamaTalk {
     }
 }
 
+/// One answer of the model, in its own tokens.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Exchange {
+    /// Everything in its memory before the answer, rules included.
+    pub read: Vec<i32>,
+    /// The answer, with the token that ends it.
+    pub wrote: Vec<i32>,
+    /// The engine ended the reasoning itself: the answer is not only of the model.
+    pub is_helped: bool,
+}
+
+pub type OnExchange = Box<dyn FnMut(Exchange) + Send>;
+
 struct Writer<'a> {
+    /// The tokens in its memory, when somebody wants the exchanges.
+    memory: Vec<i32>,
+    on_exchange: Option<OnExchange>,
     model: &'a LlamaModel,
     context: LlamaContext<'a>,
     position: usize,
     /// The last rules read, and the memory of the model after them: they are never read twice.
     rules: Option<(String, SeqState, usize)>,
+    /// The tokens of these rules, like `memory`.
+    rules_read: Vec<i32>,
     /// Marks that the tokenizer always reads as one token.
     marks: Vec<String>,
 }
@@ -397,11 +423,13 @@ impl Writer<'_> {
         if job.is_new {
             self.context.clear_kv_cache();
             self.position = 0;
+            self.memory.clear();
             if let Some((rules, state, position)) = &self.rules
                 && *rules == job.prompt
             {
                 if self.context.state_seq_set(state, 0).is_ok() {
                     self.position = *position;
+                    self.memory.clone_from(&self.rules_read);
                     return Ok((End::Finished, 0));
                 }
                 self.context.clear_kv_cache();
@@ -432,8 +460,11 @@ impl Writer<'_> {
             self.rules = state
                 .ok()
                 .map(|state| (job.prompt.clone(), state, self.position));
+            self.rules_read.clone_from(&self.memory);
             return Ok((End::Finished, 0));
         };
+        let read = self.memory.len();
+        let mut is_helped = false;
         let mut sampler = LlamaSampler::greedy();
         let mut is_reasoning = opens_reasoning(&job.prompt);
         let (mut count, mut bytes, mut tail) = (0, Vec::new(), String::new());
@@ -446,6 +477,7 @@ impl Writer<'_> {
             }
             if is_reasoning && count >= limits.reasoning_tokens {
                 is_reasoning = false;
+                is_helped = true;
                 let enough = vocab.tokenize(ENOUGH.as_bytes(), false, true);
                 last = self.read(&enough)?;
                 count += enough.len();
@@ -454,6 +486,15 @@ impl Writer<'_> {
             }
             let token = sampler.sample(&self.context, last);
             if vocab.is_eog(token) {
+                if let Some(on_exchange) = &mut self.on_exchange {
+                    let mut wrote = self.memory[read..].to_vec();
+                    wrote.push(token.0);
+                    on_exchange(Exchange {
+                        read: self.memory[..read].to_vec(),
+                        wrote,
+                        is_helped,
+                    });
+                }
                 return Ok((End::Finished, count));
             }
             last = self.read(&[token])?;
@@ -493,6 +534,9 @@ impl Writer<'_> {
             }
             self.context.decode(&mut batch).map_err(failure)?;
             self.position += piece.len();
+            if self.on_exchange.is_some() {
+                self.memory.extend(piece.iter().map(|token| token.0));
+            }
             last = batch.n_tokens() - 1;
         }
         Ok(last)
