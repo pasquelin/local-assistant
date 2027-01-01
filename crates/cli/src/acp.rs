@@ -47,7 +47,7 @@ use crate::{
     config::Config,
     desk::{card_lines, now, on_one_line},
     engine::{self, Chosen, Opened},
-    kept,
+    kept::{self, Place},
     mcp::{self, Server, Servers},
     online,
 };
@@ -161,6 +161,14 @@ struct Forgotten {
     count: usize,
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize, JsonRpcNotification)]
+#[notification(method = "_local-assistant/not-kept")]
+#[serde(rename_all = "camelCase")]
+struct NotKept {
+    session_id: SessionId,
+    reason: String,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, JsonRpcResponse)]
 struct ModelsResponse {
     models: Vec<ModelState>,
@@ -202,6 +210,7 @@ fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
 struct Session {
     id: SessionId,
     assistant: Mutex<Assistant>,
+    place: Mutex<Place>,
     servers: Servers,
     /// Stop of the request in progress.
     turn: Mutex<Option<Stop>>,
@@ -391,14 +400,19 @@ impl Service {
     /// The conversation in progress ends too: its next answer would write the file again.
     fn delete(&self, request: &DeleteSessionRequest) -> Result<DeleteSessionResponse, Error> {
         let is_own = |session: &mut Arc<Session>| session.id == request.session_id;
-        if let Some(session) = lock(&self.session).take_if(is_own) {
+        // Apart: a stop or an answer of the application needs the session while this one waits.
+        let session = lock(&self.session).take_if(is_own);
+        if let Some(session) = &session {
             session.stop();
             // A request in progress writes the file when it ends.
-            drop(lock(&session.assistant));
+            let _assistant = lock(&session.assistant);
+            lock(&session.place).leave();
         }
-        kept::delete(&self.config, &request.session_id.to_string())
-            .map_err(|error| refused(error.to_string()))?;
-        Ok(DeleteSessionResponse::new())
+        match kept::delete(&self.config, &request.session_id.to_string()) {
+            // An open conversation can have no file yet.
+            Err(error) if session.is_none() => Err(refused(error.to_string())),
+            _ => Ok(DeleteSessionResponse::new()),
+        }
     }
 
     /// Continues a kept conversation. The application first receives all that was said.
@@ -451,10 +465,14 @@ impl Service {
         };
         lock(&self.application).clone_from(&application.name);
         let name = application.name.clone();
-        let conversation = former
-            .map(|id| kept::open(&self.config, id, &name))
-            .transpose()
-            .map_err(|error| refused(error.to_string()))?;
+        let read = || match former {
+            Some(id) => Place::open(&self.config, id, &name)
+                .map(|(place, conversation)| (place, Some(conversation)))
+                .map_err(|error| refused(format!("{error:#}"))),
+            None => Ok((Place::new(&name), None)),
+        };
+        // Refused before the conversation in progress ends.
+        read()?;
         let mut missing = self.models()?.models;
         missing.retain(|model| model.is_chosen && !model.is_present && model.online.is_none());
         if !missing.is_empty() {
@@ -469,11 +487,16 @@ impl Service {
         if let Some(old) = old {
             old.stop();
             // Waits for the end of its request.
-            let talk = lock(&old.assistant).release();
+            let mut assistant = lock(&old.assistant);
+            let talk = assistant.release();
+            lock(&old.place).leave();
+            drop(assistant);
             if *lock(&old.model) == self.config.layered.settings.models.conversation {
                 opened.talk = talk;
             }
         }
+        // Read now: the request that just ended could have written in this same conversation.
+        let (place, conversation) = read()?;
         let runtime = Handle::current();
         let (connected, models) = std::thread::scope(|scope| {
             let connected = scope.spawn(|| {
@@ -506,7 +529,7 @@ impl Service {
             }
             None => Vec::new(),
         };
-        let id = SessionId::new(former.map_or_else(kept::new_id, String::from));
+        let id = SessionId::new(place.id.clone());
         let model = self.config.layered.settings.models.conversation.clone();
         let options = self.options(&model);
         *lock(&self.session) = Some(Arc::new(Session {
@@ -515,7 +538,8 @@ impl Service {
             servers: connected.servers,
             turn: Mutex::default(),
             model: Mutex::new(model),
-            application: name,
+            application: name.clone(),
+            place: Mutex::new(place),
         }));
         let problems: Vec<_> = connected.problems.iter().map(|text| shown(text)).collect();
         let problems = Map::from_iter([("local-assistant/problems".into(), json!(problems))]);
@@ -551,11 +575,14 @@ impl Service {
         let mut assistant = lock(&session.assistant);
         let log = &self.config.log;
         let answer = log.ask(&mut assistant, &texts.join("\n"), &mut person, stop);
-        let id = session.id.to_string();
-        let kept = kept::save(&self.config, &id, &session.application, assistant.kept());
+        let kept = lock(&session.place).save(&self.config, assistant.kept());
         drop(assistant);
         if let Err(error) = kept {
-            eprintln!("the conversation is not kept: {error:#}");
+            log.failed("notKept", &error);
+            let _ = link.send_notification(NotKept {
+                session_id: session.id.clone(),
+                reason: format!("{error:#}"),
+            });
         }
         match answer {
             Ok(_) => Ok(PromptResponse::new(StopReason::EndTurn)),

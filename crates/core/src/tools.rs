@@ -167,9 +167,13 @@ impl Toolbox {
         self.cards.clear();
     }
 
-    /// Learns from a former conversation.
-    pub fn learn(&mut self, text: &str) {
-        self.memory.learn(text);
+    pub const fn memory(&self) -> &Memory {
+        &self.memory
+    }
+
+    /// Takes what a former conversation taught.
+    pub fn remember(&mut self, memory: Memory) {
+        self.memory = memory;
     }
 
     /// A new request of the person: they can ask for the same change again.

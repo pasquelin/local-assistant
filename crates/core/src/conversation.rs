@@ -8,6 +8,7 @@ use crate::{
     application::Application,
     approval::{Approval, ApprovalReply},
     language::Language,
+    memory::Memory,
     roles::{
         Call, End, Limits, Meaning, Message, ModelError, OnlineUse, Rank, Reply, Stop, Talk,
         Transcript,
@@ -124,6 +125,8 @@ pub struct Kept {
     pub said: Vec<Said>,
     /// For the model.
     pub messages: Vec<Message>,
+    /// Identifiers really read.
+    pub memory: Memory,
 }
 
 pub struct Assistant {
@@ -197,18 +200,15 @@ impl Assistant {
         Kept {
             said: self.said.clone(),
             messages: self.transcript.messages.clone(),
+            memory: self.tools.memory().clone(),
         }
     }
 
     /// Continues a former conversation. The actions already done then can be done again.
     pub fn resume(&mut self, kept: Kept) -> Result<(), ModelError> {
         self.tools.clear();
-        // The identifiers already read stay known: they are not invented.
-        for message in &kept.messages {
-            if let Message::Person(text) | Message::Tool { text, .. } = message {
-                self.tools.learn(text);
-            }
-        }
+        // Not learned again from the messages: a refused call names identifiers that nobody read.
+        self.tools.remember(kept.memory);
         self.transcript.messages = kept.messages;
         self.said = kept.said;
         self.request = 0;

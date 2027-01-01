@@ -663,3 +663,20 @@ fn a_kept_conversation_continues_with_what_it_had_read() {
     second.assistant.clear().unwrap();
     assert_eq!(second.assistant.kept(), Kept::default());
 }
+
+#[test]
+fn an_invented_identifier_stays_refused_in_a_kept_conversation() {
+    let invented = || {
+        Do(
+            "act",
+            json!({ "action": "extend_loan", "values": { "loanId": "zz-999", "days": 10 } }),
+        )
+    };
+    let mut first = Trial::new(vec![invented(), Say("I do not know it.")]);
+    first.ask("Extend it").unwrap();
+    assert!(first.desk.cards.is_empty());
+    let mut second = Trial::new(vec![invented(), Say("I do not know it.")]);
+    second.assistant.resume(first.assistant.kept()).unwrap();
+    second.ask("Extend it").unwrap();
+    assert!(second.desk.cards.is_empty(), "{}", second.told());
+}

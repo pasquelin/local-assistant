@@ -35,7 +35,7 @@ pub struct About {
 }
 
 /// A new name for each conversation. The oldest comes first in the folder.
-pub fn new_id() -> String {
+fn new_id() -> String {
     format!(
         "{}-{}",
         Timestamp::now().as_microsecond(),
@@ -55,28 +55,87 @@ fn file(config: &Config, id: &str) -> anyhow::Result<PathBuf> {
     Ok(config.conversations.join(format!("{id}.json")))
 }
 
-/// Keeps the conversation, if the settings ask for it. Without a word, there is nothing to keep.
-pub fn save(
-    config: &Config,
-    id: &str,
-    application: &str,
-    conversation: Kept,
-) -> anyhow::Result<()> {
-    if !config.layered.settings.conversation.keep {
-        return Ok(());
+/// The file of the conversation that this program has open.
+pub struct Place {
+    pub id: String,
+    pub application: String,
+    /// Date of the file when this program read it or wrote it last.
+    last: Option<Timestamp>,
+    is_over: bool,
+}
+
+impl Place {
+    pub fn new(application: &str) -> Self {
+        Self {
+            id: new_id(),
+            application: application.to_string(),
+            last: None,
+            is_over: false,
+        }
     }
-    let Some(Said::Person(first)) = conversation.said.first() else {
-        return Ok(());
-    };
-    let file = file(config, id)?;
-    let own = File {
-        application: application.to_string(),
-        title: first.chars().take(TITLE_LENGTH).collect(),
-        changed: Timestamp::now(),
-        conversation,
-    };
-    write(&file, &serde_json::to_vec(&own)?)
-        .with_context(|| format!("{} cannot be written", file.display()))
+
+    /// A conversation holds data of its application: another one cannot read it.
+    pub fn open(config: &Config, id: &str, application: &str) -> anyhow::Result<(Self, Kept)> {
+        let own = existing(&file(config, id)?)?
+            .with_context(|| format!("no conversation has the name {id}"))?;
+        if own.application != application {
+            bail!("this conversation belongs to another application");
+        }
+        let place = Self {
+            id: id.to_string(),
+            application: own.application,
+            last: Some(own.changed),
+            is_over: false,
+        };
+        Ok((place, own.conversation))
+    }
+
+    /// Nothing is written any more, even by a request that still ends.
+    pub const fn leave(&mut self) {
+        self.is_over = true;
+    }
+
+    /// Keeps the conversation, if the settings ask for it. Without a word, there is nothing to keep.
+    pub fn save(&mut self, config: &Config, conversation: Kept) -> anyhow::Result<()> {
+        if self.is_over || !config.layered.settings.conversation.keep {
+            return Ok(());
+        }
+        let Some(Said::Person(first)) = conversation.said.first() else {
+            return Ok(());
+        };
+        let file = file(config, &self.id)?;
+        if let Some(last) = self.last {
+            match existing(&file)? {
+                // The person deleted it: it must not come back.
+                None => {
+                    self.leave();
+                    return Ok(());
+                }
+                Some(own) if own.changed != last => {
+                    bail!("another program continued this conversation: this answer is not kept")
+                }
+                Some(_) => {}
+            }
+        }
+        let own = File {
+            application: self.application.clone(),
+            title: first.chars().take(TITLE_LENGTH).collect(),
+            changed: Timestamp::now(),
+            conversation,
+        };
+        write(&file, &serde_json::to_vec(&own)?)
+            .with_context(|| format!("{} cannot be written", file.display()))?;
+        self.last = Some(own.changed);
+        Ok(())
+    }
+}
+
+fn existing(file: &Path) -> anyhow::Result<Option<File>> {
+    if file.exists() {
+        read(file).map(Some)
+    } else {
+        Ok(None)
+    }
 }
 
 /// Writes beside, then takes the place: a stop in the middle keeps the former file.
@@ -96,8 +155,15 @@ fn write(file: &Path, content: &[u8]) -> io::Result<()> {
     if let Some(parent) = file.parent() {
         folder.create(parent)?;
     }
-    options.open(&beside)?.write_all(content)?;
-    fs::rename(beside, file)
+    let mut new = options.open(&beside)?;
+    let done = new
+        .write_all(content)
+        .and_then(|()| fs::rename(&beside, file));
+    if done.is_err() {
+        // A part of the conversation must not stay under a name that nobody lists.
+        let _ = fs::remove_file(beside);
+    }
+    done
 }
 
 fn read(file: &Path) -> anyhow::Result<File> {
@@ -130,19 +196,6 @@ pub fn list(config: &Config) -> anyhow::Result<Vec<Summary>> {
     }
     all.sort_by_key(|own| std::cmp::Reverse(own.about.as_ref().map(|about| about.changed)));
     Ok(all)
-}
-
-/// A conversation holds data of its application: another one cannot read it.
-pub fn open(config: &Config, id: &str, application: &str) -> anyhow::Result<Kept> {
-    let file = file(config, id)?;
-    if !file.exists() {
-        bail!("no conversation has the name {id}");
-    }
-    let own = read(&file)?;
-    if own.application != application {
-        bail!("this conversation belongs to another application");
-    }
-    Ok(own.conversation)
 }
 
 pub fn delete(config: &Config, id: &str) -> anyhow::Result<()> {

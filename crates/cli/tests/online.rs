@@ -13,6 +13,8 @@ use std::{
 
 use serde_json::{Value, json};
 
+const RUN: &str = "_local-assistant/run";
+
 struct Program {
     child: Child,
     input: ChildStdin,
@@ -55,31 +57,54 @@ impl Program {
 
     /// The answer, and the messages received before it.
     fn ask(&mut self, method: &str, params: Value) -> (Value, Vec<Value>) {
-        self.count += 1;
-        let request =
-            json!({ "jsonrpc": "2.0", "id": self.count, "method": method, "params": params });
-        writeln!(self.input, "{request}").unwrap();
+        self.send(method, params);
         let mut others = Vec::new();
         loop {
-            let mut line = String::new();
-            assert!(self.output.read_line(&mut line).unwrap() > 0, "it stopped");
-            let message: Value = serde_json::from_str(&line).unwrap();
+            let message = self.next();
             if message["id"] == self.count && message["method"].is_null() {
                 return (message, others);
             }
-            if message["method"] == "_local-assistant/run" {
-                let result = json!({ "text": "answer-okapi", "isError": true });
-                let answer = json!({ "jsonrpc": "2.0", "id": message["id"], "result": result });
-                writeln!(self.input, "{answer}").unwrap();
+            if message["method"] == RUN {
+                self.fail(&message);
             }
             others.push(message);
         }
     }
 
+    fn send(&mut self, method: &str, params: Value) -> u64 {
+        self.count += 1;
+        let request =
+            json!({ "jsonrpc": "2.0", "id": self.count, "method": method, "params": params });
+        writeln!(self.input, "{request}").unwrap();
+        self.count
+    }
+
+    fn next(&mut self) -> Value {
+        let mut line = String::new();
+        assert!(self.output.read_line(&mut line).unwrap() > 0, "it stopped");
+        serde_json::from_str(&line).unwrap()
+    }
+
+    /// The action of the application fails.
+    fn fail(&mut self, run: &Value) {
+        let result = json!({ "text": "answer-okapi", "isError": true });
+        let answer = json!({ "jsonrpc": "2.0", "id": run["id"], "result": result });
+        writeln!(self.input, "{answer}").unwrap();
+    }
+
     fn open(&mut self) -> Value {
-        let application = json!({ "name": "Library", "actions": [] });
+        self.open_with(json!([]))
+    }
+
+    fn open_with(&mut self, servers: Value) -> Value {
+        let query = json!({ "query": { "type": "string" } });
+        let action = json!({
+            "id": "list_loans", "title": "List the loans", "operation": "read",
+            "input": { "type": "object", "properties": query },
+        });
+        let application = json!({ "name": "Library", "actions": [action] });
         let meta = json!({ "local-assistant/application": application });
-        let params = json!({ "cwd": "/", "mcpServers": [], "_meta": meta });
+        let params = json!({ "cwd": "/", "mcpServers": servers, "_meta": meta });
         self.ask("session/new", params).0
     }
 }
@@ -357,37 +382,144 @@ fn a_kept_conversation_is_listed_continued_and_deleted() {
     assert_eq!(list(&mut program, "Library"), json!([]));
 }
 
+/// The model reads the loans.
+fn read() -> Value {
+    let values = json!({ "action": "list_loans", "values": { "query": "value-okapi" } });
+    let call = json!({ "name": "read", "arguments": values.to_string() });
+    json!({ "tool_calls": [{ "index": 0, "id": "a", "function": call }] })
+}
+
+fn prompt(id: &str, text: &str) -> Value {
+    json!({ "sessionId": id, "prompt": [{ "type": "text", "text": text }] })
+}
+
+fn load(id: &str) -> Value {
+    let meta = json!({ "local-assistant/application": { "name": "Library", "actions": [] } });
+    json!({ "sessionId": id, "cwd": "/", "mcpServers": [], "_meta": meta })
+}
+
+fn conversations(home: &std::path::Path) -> Vec<String> {
+    let all = files(home).into_iter();
+    all.filter(|file| file.to_string_lossy().contains("conversations"))
+        .map(|file| std::fs::read_to_string(file).unwrap())
+        .collect()
+}
+
+#[test]
+fn a_conversation_deleted_during_an_action_ends_and_does_not_come_back() {
+    let home = tempfile::tempdir().unwrap();
+    let (address, _) = service_that_begins_with(vec![read()]);
+    let mut program = Program::start(home.path(), Some(&kept_settings(&address)));
+    let own = json!({ "application": "Library", "address": address });
+    program.ask("_local-assistant/online/accept", own);
+    let id = program.open()["result"]["sessionId"].clone();
+    let id = id.as_str().unwrap();
+    let mut waiting = vec![program.send("session/prompt", prompt(id, "Which loans?"))];
+    let run = loop {
+        let message = program.next();
+        if message["method"] == RUN {
+            break message;
+        }
+    };
+    waiting.push(program.send("session/delete", json!({ "sessionId": id })));
+    // Time to begin the deletion, which waits for the action.
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    let cancel =
+        json!({ "jsonrpc": "2.0", "method": "session/cancel", "params": { "sessionId": id } });
+    writeln!(program.input, "{cancel}").unwrap();
+    waiting.push(program.send("session/list", json!({})));
+    program.fail(&run);
+    while !waiting.is_empty() {
+        let message = program.next();
+        waiting.retain(|id| message["id"] != *id || !message["method"].is_null());
+    }
+    assert_eq!(conversations(home.path()), Vec::<String>::new());
+}
+
+#[test]
+fn a_conversation_deleted_from_a_terminal_does_not_come_back() {
+    let home = tempfile::tempdir().unwrap();
+    let (address, _) = service();
+    let mut program = Program::start(home.path(), Some(&kept_settings(&address)));
+    let id = talk(&mut program, &address, "Good morning");
+    let done = Command::new(env!("CARGO_BIN_EXE_local-assistant"))
+        .args(["conversations", "delete", &id])
+        .env("HOME", home.path())
+        .env_remove("XDG_CONFIG_HOME")
+        .env_remove("XDG_DATA_HOME")
+        .status()
+        .unwrap();
+    assert!(done.success());
+    program.ask("session/prompt", prompt(&id, "And now?"));
+    assert_eq!(conversations(home.path()), Vec::<String>::new());
+}
+
+#[test]
+fn a_conversation_opened_again_during_a_request_keeps_its_last_words() {
+    let home = tempfile::tempdir().unwrap();
+    let (address, _) = service();
+    let mut program = Program::start(home.path(), Some(&kept_settings(&address)));
+    let id = talk(&mut program, &address, "Good morning");
+    let asked = program.send("session/prompt", prompt(&id, "the second words"));
+    let loaded = program.send("session/load", load(&id));
+    let mut waiting = vec![asked, loaded];
+    while !waiting.is_empty() {
+        let message = program.next();
+        waiting.retain(|id| message["id"] != *id || !message["method"].is_null());
+    }
+    let (_, others) = program.ask("session/prompt", prompt(&id, "the third words"));
+    assert!(
+        others.iter().all(|own| own["method"] != NOT_KEPT),
+        "{others:?}"
+    );
+    let text = conversations(home.path()).concat();
+    assert!(
+        text.contains("the second words") && text.contains("the third words"),
+        "{text}"
+    );
+}
+
+const NOT_KEPT: &str = "_local-assistant/not-kept";
+
+#[test]
+fn a_second_program_never_replaces_the_words_of_the_first() {
+    let home = tempfile::tempdir().unwrap();
+    let (address, _) = service();
+    let own = kept_settings(&address);
+    let mut first = Program::start(home.path(), Some(&own));
+    let id = talk(&mut first, &address, "Good morning");
+    let mut second = Program::start(home.path(), Some(&own));
+    second.ask("session/load", load(&id));
+    second.ask("session/prompt", prompt(&id, "words of the second"));
+    let (_, others) = first.ask("session/prompt", prompt(&id, "words of the first"));
+    assert!(
+        others.iter().any(|own| own["method"] == NOT_KEPT),
+        "{others:?}"
+    );
+    let text = conversations(home.path()).concat();
+    assert!(text.contains("words of the second"), "{text}");
+}
+
 /// The log after a request whose action fails, with a server that does not start.
 fn log_of(log: Value) -> Option<String> {
     let home = tempfile::tempdir().unwrap();
-    let values = json!({ "action": "list_loans", "values": { "query": "value-okapi" } });
-    let call = json!({ "name": "read", "arguments": values.to_string() });
-    let call = json!({ "tool_calls": [{ "index": 0, "id": "a", "function": call }] });
-    let (address, _) = service_that_begins_with(vec![call]);
+    let (address, _) = service_that_begins_with(vec![read()]);
     let mut own = settings(&address, true);
     own["log"] = log;
     let mut program = Program::start(home.path(), Some(&own));
     let accepted = json!({ "application": "Library", "address": address });
     program.ask("_local-assistant/online/accept", accepted);
 
-    let query = json!({ "query": { "type": "string" } });
-    let action = json!({
-        "id": "list_loans", "title": "List the loans", "operation": "read",
-        "input": { "type": "object", "properties": query },
-    });
-    let application = json!({ "name": "Library", "actions": [action] });
     let secret = json!([{ "name": "KEY", "value": "secret-okapi" }]);
     let server =
         json!({ "name": "stock", "command": "/absent", "args": ["secret-okapi"], "env": secret });
-    let meta = json!({ "local-assistant/application": application });
-    let params = json!({ "cwd": "/", "mcpServers": [server], "_meta": meta });
-    let id = program.ask("session/new", params).0["result"]["sessionId"].clone();
+    let id = program.open_with(json!([server]))["result"]["sessionId"].clone();
     let prompt = json!([{ "type": "text", "text": "request-okapi" }]);
     let (_, others) = program.ask(
         "session/prompt",
         json!({ "sessionId": id, "prompt": prompt }),
     );
-    let runs = |message: &Value| message["method"] == "_local-assistant/run";
+    let runs = |message: &Value| message["method"] == RUN;
     assert!(others.iter().any(runs), "{others:?}");
     let all = files(home.path());
     let file = all.iter().find(|file| file.ends_with("log.jsonl"))?;

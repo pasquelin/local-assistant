@@ -22,7 +22,7 @@ use crate::{
     config::{Config, read_json},
     desk::{Runner, Script, Terminal, on_one_line},
     engine::{self, Chosen, Opened},
-    kept,
+    kept::{self, Place},
     mcp::{self, Connected, Server, Servers, servers_in},
     menu, online,
 };
@@ -127,10 +127,11 @@ pub fn talk(config: &Config, options: TalkOptions) -> anyhow::Result<()> {
         bail!("the online model is not accepted: nothing was sent");
     }
     let mut assistant = opened.join(config, application)?;
-    let mut id = kept::new_id();
+    let mut place = Place::new(&name);
     if let Some(own) = &options.resume {
-        assistant.resume(kept::open(config, own, &name)?)?;
-        id.clone_from(own);
+        let (former, conversation) = Place::open(config, own, &name)?;
+        place = former;
+        assistant.resume(conversation)?;
     }
     if options.json {
         let mut script = Script {
@@ -145,13 +146,13 @@ pub fn talk(config: &Config, options: TalkOptions) -> anyhow::Result<()> {
             Ok(text) => json!({ "type": "answer", "value": text }),
             Err(error) => json!({ "type": "error", "value": error.to_string() }),
         });
-        kept::save(config, &id, &name, assistant.kept())?;
+        place.save(config, assistant.kept())?;
         answer?;
         return Ok(());
     }
     if let Some(request) = options.request {
         let answer = answer(config, &mut assistant, &mut tools, &request);
-        kept::save(config, &id, &name, assistant.kept())?;
+        place.save(config, assistant.kept())?;
         answer?;
         return Ok(());
     }
@@ -169,16 +170,16 @@ pub fn talk(config: &Config, options: TalkOptions) -> anyhow::Result<()> {
                 editor.add_history_entry(line.as_str())?;
                 let done = match line.trim().strip_prefix('/') {
                     Some("new") => {
-                        id = kept::new_id();
+                        place = Place::new(&name);
                         begin(config, &mut assistant)
                     }
-                    Some("conversations") => resume(config, &name, &mut assistant, &mut id),
+                    Some("conversations") => resume(config, &mut assistant, &mut place),
                     Some(line) => command(config, &name, &mut assistant, &mut model, line),
                     None => match answer(config, &mut assistant, &mut tools, line.trim()) {
                         Ok(_) | Err(AssistantError::Stopped) => Ok(()),
                         Err(error) => Err(error.into()),
                     }
-                    .and(kept::save(config, &id, &name, assistant.kept())),
+                    .and(place.save(config, assistant.kept())),
                 };
                 if let Err(error) = done {
                     eprintln!("{}", shown(&format!("{error:#}")));
@@ -298,17 +299,12 @@ fn begin(config: &Config, assistant: &mut Assistant) -> anyhow::Result<()> {
 }
 
 /// The person chooses a conversation of this application, and reads it again.
-fn resume(
-    config: &Config,
-    application: &str,
-    assistant: &mut Assistant,
-    id: &mut String,
-) -> anyhow::Result<()> {
+fn resume(config: &Config, assistant: &mut Assistant, place: &mut Place) -> anyhow::Result<()> {
     let all: Vec<_> = kept::list(config)?
         .into_iter()
         .filter(|own| {
             let about = own.about.as_ref();
-            about.is_some_and(|about| about.application == application)
+            about.is_some_and(|about| about.application == place.application)
         })
         .collect();
     let lines: Vec<_> = all.iter().map(summary).collect();
@@ -324,16 +320,16 @@ fn resume(
     let Some(index) = menu::one("Conversation", &lines, help, &Stop::default()) else {
         return Ok(());
     };
-    let conversation = kept::open(config, &all[index].id, application)?;
+    let (own, conversation) = Place::open(config, &all[index].id, &place.application)?;
     for said in &conversation.said {
         match said {
             Said::Person(text) => println!("> {}", shown(text)),
             Said::Assistant(text) => println!("{}\n", shown(text)),
         }
     }
-    assistant.resume(conversation)?;
-    id.clone_from(&all[index].id);
-    Ok(())
+    // First: whatever happens next, nothing goes in the former file.
+    *place = own;
+    Ok(assistant.resume(conversation)?)
 }
 
 fn summary(own: &kept::Summary) -> String {
