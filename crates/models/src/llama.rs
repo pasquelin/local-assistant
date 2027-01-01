@@ -20,7 +20,7 @@ use llama_cpp_2::{
     list_llama_ggml_backend_devices,
     llama_backend::{LlamaBackend, LlamaBackendBuilder},
     llama_batch::LlamaBatch,
-    model::{LlamaModel, params::LlamaModelParams},
+    model::{LlamaLoraAdapter, LlamaModel, params::LlamaModelParams},
     sampling::LlamaSampler,
     token::LlamaToken,
     token_type::LlamaTokenAttr,
@@ -139,33 +139,51 @@ fn wait<R>(answers: &Receiver<Result<R, ModelError>>) -> Result<R, ModelError> {
     answers.recv().map_err(|_| closed())?
 }
 
-/// Opens a model that must have room for this context. Keep the guard until the context exists:
+/// A model, its LoRA with its strength, and the guard of the card.
+type Opened = (
+    LlamaModel,
+    Option<(LlamaLoraAdapter, f32)>,
+    Option<MutexGuard<'static, ()>>,
+);
+
+/// Opens a model that must have room for its LoRA and this context. Keep the guard until the context exists:
 /// another model that opens at the same time could take its memory on the card.
 fn open(
     file: &Path,
+    lora: Option<&LoraFile>,
     context: impl Fn() -> LlamaContextParams,
-) -> Result<(LlamaModel, Option<MutexGuard<'static, ()>>), ModelError> {
+) -> Result<Opened, ModelError> {
     static CARD: Mutex<()> = Mutex::new(());
     let backend = backend()?;
     let load = |params: LlamaModelParams| {
-        LlamaModel::load_from_file(backend, file, &params)
-            .map_err(|error| failure(format!("{} does not open: {error}", file.display())))
+        let mut model = LlamaModel::load_from_file(backend, file, &params)
+            .map_err(|error| failure(format!("{} does not open: {error}", file.display())))?;
+        let lora = lora
+            .map(|lora| {
+                Ok((
+                    model.lora_adapter_init(&lora.path).map_err(failure)?,
+                    lora.scale,
+                ))
+            })
+            .transpose()?;
+        Ok::<_, ModelError>((model, lora))
     };
     let on_card = LlamaModelParams::default().with_n_gpu_layers(ALL_LAYERS);
     if !cfg!(feature = "backends") {
-        return Ok((load(on_card)?, None));
+        let (model, lora) = load(on_card)?;
+        return Ok((model, lora, None));
     }
     let guard = CARD.lock().unwrap_or_else(PoisonError::into_inner);
-    let model = load(on_card);
-    let fits = |model: &LlamaModel| model.new_context(backend, context()).is_ok();
-    if model.as_ref().is_ok_and(fits) {
-        return Ok((model?, Some(guard)));
+    if let Ok((model, lora)) = load(on_card)
+        && model.new_context(backend, context()).is_ok()
+    {
+        return Ok((model, lora, Some(guard)));
     }
-    drop(model);
     // The memory of the card is too small: only the processor computes. Without layers on the card,
     // llama.cpp would still reserve memory there.
     let without_card = LlamaModelParams::default().with_devices(backend, &[]);
-    Ok((load(without_card.map_err(failure)?)?, None))
+    let (model, lora) = load(without_card.map_err(failure)?)?;
+    Ok((model, lora, None))
 }
 
 /// The marks of this model that have one of these attributes.
@@ -245,15 +263,7 @@ impl LlamaTalk {
                     .with_n_ctx(NonZeroU32::new(context))
                     .with_n_batch(BATCH)
             };
-            let (mut model, card) = open(&file, params)?;
-            let mut lora = lora
-                .map(|lora| {
-                    let adapter = model.lora_adapter_init(&lora.path);
-                    adapter
-                        .map(|adapter| (adapter, lora.scale))
-                        .map_err(failure)
-                })
-                .transpose()?;
+            let (model, mut lora, card) = open(&file, lora.as_ref(), params)?;
             let mut context = model.new_context(backend()?, params()).map_err(failure)?;
             drop(card);
             if let Some((adapter, scale)) = &mut lora {
@@ -510,7 +520,7 @@ fn pooled_worker(
                 .with_embeddings(true)
                 .with_pooling_type(pooling)
         };
-        let (model, card) = open(&file, params)?;
+        let (model, _, card) = open(&file, None, params)?;
         let mut context = model.new_context(backend()?, params()).map_err(failure)?;
         drop(card);
         let format = model.meta_val_str("tokenizer.chat_template.rerank").ok();
