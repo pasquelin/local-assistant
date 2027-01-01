@@ -39,7 +39,7 @@ Une page ne peut pas lancer un programme. Trois voies existent :
 |---|---|---|
 | Service sur l'ordinateur | Local, même moteur, même qualité | La personne doit l'installer |
 | Service sur un serveur | Rien à installer | Les données quittent l'ordinateur ; coût du serveur |
-| WebAssembly ou WebGPU dans la page | Local, rien à installer | Petits modèles, premier téléchargement lourd, dépend du navigateur |
+| WebAssembly ou WebGPU dans la page | Local, rien à installer | Pas prêt : voir l'[essai](trials.md#6-un-modèle-dans-une-page-web) |
 
 La première voie existe : voir [le protocole](protocol.md#avec-une-page-web). Le service exige un jeton et refuse les pages inconnues. Sinon, tout site visité pourrait commander l'assistant. Voir la [sécurité](security.md#service-local).
 

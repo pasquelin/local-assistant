@@ -93,3 +93,32 @@ Measured on a Mac with an M2 Max chip and 96 GB, with the default models and a c
 - Two applications with different models do not share them: count each file.
 - All the memory comes back when the program closes. An application can close its assistant when nobody uses it.
 - The sharing was measured on macOS only.
+
+## 6. A model inside a web page
+
+**Result: no.** The models that are small enough for a page do not understand enough requests. The model by default understands them, but it is too slow and too large for a page. A page uses [the service on the computer](protocol.md#with-a-web-page).
+
+The same engine measured two smaller models on the tuning sets, on a Linux machine without a graphics card.
+
+| Model | English | French | First download, with the search model |
+|---|---|---|---|
+| Qwen3.5 0.8B | 10 of 22 | 3 of 22 | 0.8 GB |
+| Qwen3.5 2B | 7 of 22 | 13 of 22 | 1.6 GB |
+| Qwen3.5 4B, by default | 22 of 22 | 21 of 22 | 3.1 GB |
+
+The speed was measured with the same llama.cpp, built for WebAssembly (64-bit memory, SIMD, 4 threads) and run by Node.js on a busy Mac with an M2 Max chip.
+
+| Model file | Way | Reads | Writes |
+|---|---|---|---|
+| 0.6B, 0.6 GB | WebAssembly | 77 to 83 tokens/s | 30 to 57 tokens/s |
+| 0.6B, 0.6 GB | Program, processor only | 490 to 640 tokens/s | 52 to 102 tokens/s |
+| 4B, 2.7 GB | WebAssembly | 9.5 tokens/s | 6.3 tokens/s |
+| 4B, 2.7 GB | Program, graphics card | 754 tokens/s | 61 tokens/s |
+
+- Each small model was measured one time, with the instructions that were tuned for the 4B model.
+- The longest text that the engine reads at one time has about 1,400 tokens. At 9.5 tokens/s, the 4B model needs more than two minutes for it.
+- The 0.6B file used 1.15 GB of memory in WebAssembly. The engine itself adds 5.5 MB to the download.
+- WebGPU was not tried. It changes the speed, not the accuracy of a small model, and the 4B model keeps its download of 3.1 GB.
+- No real browser was measured. Threads also require that the site sends two special headers (COOP and COEP).
+
+Try again when a model of less than 1 GB passes the tuning sets.

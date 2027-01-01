@@ -39,7 +39,7 @@ A page cannot start a program. Three ways exist:
 |---|---|---|
 | Service on the computer | Local, same engine, same quality | The person must install it |
 | Service on a server | Nothing to install | Data leaves the computer; server cost |
-| WebAssembly or WebGPU in the page | Local, nothing to install | Small models, large first download, depends on the browser |
+| WebAssembly or WebGPU in the page | Local, nothing to install | Not ready: see the [trial](trials.md#6-a-model-inside-a-web-page) |
 
 The first way exists: see [the protocol](protocol.md#with-a-web-page). The service requires a token and refuses unknown pages. Without this, any visited site could command the assistant. See [security](security.md#local-service).
 
