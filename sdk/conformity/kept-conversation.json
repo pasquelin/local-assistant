@@ -28,7 +28,7 @@
     {"get": [{"jsonrpc": "2.0", "id": "$d", "method": "session/prompt", "params": {"sessionId": "k-1", "prompt": [{"type": "text", "text": "And now?"}]}}]},
     {"send": {"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "k-1", "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "None."}}}}},
     {"send": {"jsonrpc": "2.0", "id": "$d", "result": {"stopReason": "end_turn"}}},
-    {"get": [{"jsonrpc": "2.0", "id": "$e", "method": "session/delete", "params": {"sessionId": "k-1"}}]},
+    {"get": [{"jsonrpc": "2.0", "method": "session/cancel", "params": {"sessionId": "k-1"}}, {"jsonrpc": "2.0", "id": "$e", "method": "session/delete", "params": {"sessionId": "k-1"}}]},
     {"send": {"jsonrpc": "2.0", "id": "$e", "result": {}}},
     {"get": [{"jsonrpc": "2.0", "id": "$f", "method": "session/list", "params": {}}]},
     {"send": {"jsonrpc": "2.0", "id": "$f", "result": {"sessions": []}}}

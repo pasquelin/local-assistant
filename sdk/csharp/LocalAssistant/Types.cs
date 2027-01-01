@@ -135,6 +135,9 @@ public abstract record AssistantEvent
     /// <summary>The memory was full: this number of old messages is forgotten. Tell the person.</summary>
     public sealed record Forgotten(int Count) : AssistantEvent;
 
+    /// <summary>The last answer is not in the file of the conversation. Tell the person.</summary>
+    public sealed record NotKept(string Reason) : AssistantEvent;
+
     /// <summary>A former request, while a kept conversation opens again.</summary>
     public sealed record Person(string Value) : AssistantEvent;
 

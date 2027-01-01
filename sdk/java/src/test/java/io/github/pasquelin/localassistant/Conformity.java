@@ -298,7 +298,8 @@ class Conformity implements Host {
         if (given.has("action") && given.get("action").isJsonNull()) {
             given.remove("action");
         }
-        given.addProperty("type", event.getClass().getSimpleName().toLowerCase(java.util.Locale.ROOT));
+        var name = event.getClass().getSimpleName();
+        given.addProperty("type", Character.toLowerCase(name.charAt(0)) + name.substring(1));
         events.add(given);
     }
 

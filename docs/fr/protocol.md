@@ -207,7 +207,7 @@ Avec le réglage `conversation.keep`, le moteur garde chaque conversation sur ce
 | `resume(id)` | `resume(id)` | `ResumeAsync(id)` | `resume(id)` |
 | `deleteConversation(id)` | `delete_conversation(id)` | `DeleteConversationAsync(id)` | `deleteConversation(id)` |
 
-`resume` remplace `open`. D'abord, les événements `person` et `text` donnent tout ce qui a été dit : remplis ta page avec eux. Ensuite, `ask` continue. Sans le réglage, la liste est vide. Lis [ce que contient un fichier](security.md#conversations-gardées).
+`resume` remplace `open`. D'abord, les événements `person` et `text` donnent tout ce qui a été dit : remplis ta page avec eux. Ensuite, `ask` continue. Sans le réglage, rien de nouveau n'est gardé : la liste contient seulement les conversations déjà là, et celle que tu reprends ne grandit plus. L'événement `notKept` dit qu'une réponse n'est pas dans le fichier : le disque est plein, ou un autre programme a continué la même conversation. Lis [ce que contient un fichier](security.md#conversations-gardées).
 
 ## Sans SDK
 
@@ -222,6 +222,7 @@ Avec le réglage `conversation.keep`, le moteur garde chaque conversation sur ce
 | `_local-assistant/run` | Vers l'application | `sessionId`, `action`, `values`. Réponse : `text`, `isError` |
 | `elicitation/create` | Vers l'application | Carte ou formulaire de questions. La carte entière est dans `_meta["local-assistant/approval"]`, les questions dans `_meta["local-assistant/questions"]` |
 | `session/request_permission` | Vers l'application | Accord simple, si l'application n'a annoncé aucun formulaire |
+| `_local-assistant/not-kept` | Vers l'application | `reason` : la dernière réponse n'est pas dans le fichier de la conversation |
 | `_local-assistant/forgotten` | Vers l'application | `count` : messages retirés car la mémoire était pleine |
 | `_local-assistant/models/list` | Vers le moteur | Réponse : `models`, avec `isPresent` et `isChosen` |
 | `_local-assistant/models/download`, `/remove`, `/stop` | Vers le moteur | `id` |

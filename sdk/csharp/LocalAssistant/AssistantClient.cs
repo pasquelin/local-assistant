@@ -118,13 +118,30 @@ public sealed class AssistantClient : IAsyncDisposable
     }
 
     /// <summary>Deletes the file. The conversation closes if it is open.</summary>
-    public Task DeleteConversationAsync(string id) =>
-        _link.RequestAsync("session/delete", new() { ["sessionId"] = id });
+    public Task DeleteConversationAsync(string id)
+    {
+        bool isOpen;
+        lock (_lock)
+        {
+            isOpen = _session == id;
+        }
+
+        if (isOpen)
+        {
+            Stop();
+            lock (_lock)
+            {
+                _session = null;
+            }
+        }
+
+        return _link.RequestAsync("session/delete", new() { ["sessionId"] = id });
+    }
 
     private async Task<IReadOnlyList<string>> StartAsync(string? former)
     {
-        // The program stops the former request: its card must not stay.
-        CloseCard();
+        // Its card must not stay. Told to the program too: if it refuses this opening, the request would continue.
+        Stop();
         var request = new JsonObject
         {
             ["cwd"] = Environment.CurrentDirectory,
@@ -229,7 +246,7 @@ public sealed class AssistantClient : IAsyncDisposable
     /// <summary>Nothing leaves the computer any more. Open again if the conversation used the online model.</summary>
     public Task RefuseOnlineAsync() => OnlineAsync("refuse", []);
 
-    /// <summary>Stops the program: the conversation is erased and the memory is free.</summary>
+    /// <summary>Stops the program: the memory is free, and a conversation that is not kept is erased.</summary>
     public Task CloseAsync()
     {
         lock (_lock)
@@ -480,6 +497,10 @@ public sealed class AssistantClient : IAsyncDisposable
                     Guard(() => _host.OnEvent(update));
                 }
 
+                break;
+            case "_local-assistant/not-kept":
+                var reason = parameters?["reason"]?.ToString() ?? "";
+                Guard(() => _host.OnEvent(new AssistantEvent.NotKept(reason)));
                 break;
             case "_local-assistant/forgotten":
                 var count = parameters?["count"]?.GetValue<int>() ?? 0;

@@ -14,6 +14,9 @@ public sealed interface Event {
     /** The memory was full: this number of old messages is forgotten. Tell the person. */
     record Forgotten(int count) implements Event {}
 
+    /** The last answer is not in the file of the conversation. Tell the person. */
+    record NotKept(String reason) implements Event {}
+
     /** A former request, while a kept conversation opens again. */
     record Person(String text) implements Event {}
 

@@ -180,6 +180,13 @@ class Forgotten:
 
 
 @dataclass(frozen=True)
+class NotKept:
+    """The last answer is not in the file of the conversation. Tell the person."""
+
+    reason: str
+
+
+@dataclass(frozen=True)
 class Person:
     """A former request, while a kept conversation opens again."""
 
@@ -204,7 +211,7 @@ class Online:
     model: str
 
 
-Event: TypeAlias = Union[Text, Started, Ended, Forgotten, Online, Person]
+Event: TypeAlias = Union[Text, Started, Ended, Forgotten, Online, Person, NotKept]
 Outcome: TypeAlias = Literal["done", "stopped", "too_long"]
 
 

@@ -123,6 +123,10 @@ public final class LocalAssistant implements AutoCloseable {
 
     /** Deletes the file. The conversation closes if it is open. */
     public void deleteConversation(String id) {
+        if (id.equals(session)) {
+            stop();
+            session = null;
+        }
         request("session/delete", object("sessionId", id));
     }
 
@@ -131,8 +135,8 @@ public final class LocalAssistant implements AutoCloseable {
     }
 
     private List<String> open(String former) {
-        // The program stops the former request: its card must not stay.
-        closeCard();
+        // Its card must not stay. Told to the program too: if it refuses this opening, the request would continue.
+        stop();
         var servers = new JsonArray();
         options.mcpServers().forEach(server -> servers.add(serverOf(server)));
         var params = object(
@@ -228,7 +232,7 @@ public final class LocalAssistant implements AutoCloseable {
         online("refuse", object());
     }
 
-    /** Stops the program: the conversation is erased and the memory is free. */
+    /** Stops the program: the memory is free, and a conversation that is not kept is erased. */
     @Override
     public void close() {
         // In its own thread: an interrupted caller must not leave the program running.
@@ -422,6 +426,7 @@ public final class LocalAssistant implements AutoCloseable {
                     host.onEvent(event);
                 }
             }
+            case "_local-assistant/not-kept" -> host.onEvent(new Event.NotKept(text(params, "reason")));
             case "_local-assistant/forgotten" -> host.onEvent(new Event.Forgotten(at(params, "count").getAsInt()));
             case "_local-assistant/online" -> host.onEvent(
                     new Event.Online(at(params, "address").getAsString(), at(params, "model").getAsString()));

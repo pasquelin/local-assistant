@@ -94,6 +94,7 @@ internal sealed class Player(JsonObject own) : IAssistantHost
         var (type, content) = update switch
         {
             AssistantEvent.Text text => ("text", new JsonObject { ["text"] = text.Value }),
+            AssistantEvent.NotKept own => ("notKept", Json(own)!.AsObject()),
             AssistantEvent.Person person => ("person", new JsonObject { ["text"] = person.Value }),
             AssistantEvent.Started started => ("started", Json(started)!.AsObject()),
             AssistantEvent.Ended ended => ("ended", Json(ended)!.AsObject()),

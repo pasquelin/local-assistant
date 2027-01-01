@@ -61,7 +61,7 @@ def event_as_json(event: Event) -> Json:
     own = camel(event)
     if own.get("action", "") is None:
         del own["action"]
-    return {"type": type(event).__name__.lower(), **own}
+    return {"type": type(event).__name__[0].lower() + type(event).__name__[1:], **own}
 
 
 def server_of(own: Json) -> McpServer:

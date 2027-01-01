@@ -83,6 +83,8 @@ export type AssistantEvent =
   | { type: 'ended'; id: string; isDone: boolean }
   /** The memory was full: this number of old messages is forgotten. Tell the person. */
   | { type: 'forgotten'; count: number }
+  /** The last answer is not in the file of the conversation. Tell the person. */
+  | { type: 'notKept'; reason: string }
   /** The conversation leaves the computer for this request. Always show it. */
   | { type: 'online'; address: string; model: string }
 

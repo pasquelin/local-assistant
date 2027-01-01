@@ -127,6 +127,9 @@ export class LocalAssistant {
       .onNotification('_local-assistant/forgotten', parsed<{ count: number }>, ({ params }) =>
         assistant.#told(() => options.onEvent?.({ type: 'forgotten', count: params.count })),
       )
+      .onNotification('_local-assistant/not-kept', parsed<{ reason: string }>, ({ params }) =>
+        assistant.#told(() => options.onEvent?.({ type: 'notKept', reason: params.reason })),
+      )
       .onNotification('_local-assistant/online', parsed<{ address: string; model: string }>, ({ params }) =>
         assistant.#told(() => options.onEvent?.({ type: 'online', address: params.address, model: params.model })),
       )
@@ -177,6 +180,11 @@ export class LocalAssistant {
 
   /** Deletes the file. The conversation closes if it is open. */
   async deleteConversation(id: string): Promise<void> {
+    if (this.#session?.sessionId === id) {
+      const stopping = this.stop()
+      this.#session = null
+      await stopping
+    }
     await explained(this.#link.agent.request(methods.agent.session.delete, { sessionId: id }))
   }
 
@@ -249,7 +257,7 @@ export class LocalAssistant {
     await this.#online('refuse', {})
   }
 
-  /** Stops the program: the conversation is erased and the memory is free. */
+  /** Stops the program: the memory is free, and a conversation that is not kept is erased. */
   async close(): Promise<void> {
     this.#turn.abort()
     this.#link.close()
@@ -263,8 +271,8 @@ export class LocalAssistant {
 
   async #open(conversation?: string): Promise<string[]> {
     const { application, mcpServers = [] } = this.#options
-    // The program stops the former request: its card must not stay.
-    this.#turn.abort()
+    // Its card must not stay. Told to the program too: if it refuses this opening, the request would continue.
+    await this.stop()
     const request = {
       cwd: process.cwd(),
       mcpServers: mcpServers.map(serverOf),

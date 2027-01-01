@@ -209,6 +209,10 @@ pub enum Event {
     Forgotten {
         count: u64,
     },
+    /// The last answer is not in the file of the conversation. Tell the person.
+    NotKept {
+        reason: String,
+    },
     /// A former request, while a kept conversation opens again.
     Person {
         text: String,

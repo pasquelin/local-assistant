@@ -22,6 +22,7 @@ from .types import (
     Field,
     Conversation,
     Forgotten,
+    NotKept,
     Online,
     Person,
     Json,
@@ -177,6 +178,13 @@ class LocalAssistant:
 
     async def delete_conversation(self, id: str) -> None:
         """Deletes the file. The conversation closes if it is open."""
+        # In its own task, as `open`.
+        await asyncio.shield(asyncio.create_task(self._delete(id)))
+
+    async def _delete(self, id: str) -> None:
+        if self._session == id:
+            self.stop()
+            self._session = None
         await self._link.request("session/delete", {"sessionId": id})
 
     async def _open(self, conversation: str | None = None) -> list[str]:
@@ -185,8 +193,8 @@ class LocalAssistant:
             "mcpServers": [_server_of(server) for server in self._servers],
             "_meta": {"local-assistant/application": self._application},
         }
-        # The program stops the former request: its card must not stay.
-        self._close_cards()
+        # Its card must not stay. Told to the program too: if it refuses this opening, the request would continue.
+        self.stop()
         if conversation is None:
             answer = await self._link.request("session/new", params)
             self._session = answer["sessionId"]
@@ -265,7 +273,7 @@ class LocalAssistant:
         await self._online("refuse", {})
 
     async def close(self) -> None:
-        """Stops the program: the conversation is erased and the memory is free."""
+        """Stops the program: the memory is free, and a conversation that is not kept is erased."""
         # In its own task: `close` can be called from a card, and it closes this card.
         if self._closing is None:
             self._closing = asyncio.create_task(self._end())
@@ -327,6 +335,8 @@ class LocalAssistant:
                 self._told(self._on_event, event)
         elif method == "_local-assistant/forgotten":
             self._told(self._on_event, Forgotten(params["count"]))
+        elif method == "_local-assistant/not-kept":
+            self._told(self._on_event, NotKept(params["reason"]))
         elif method == "_local-assistant/online":
             self._told(self._on_event, Online(params["address"], params["model"]))
         elif method == "_local-assistant/models/progress":

@@ -228,10 +228,15 @@ impl<H: Host> LocalAssistant<H> {
 
     /// Deletes the file. The conversation closes if it is open.
     pub async fn delete_conversation(&self, id: &str) -> Result<(), Error> {
+        let is_open = lock(&self.shared.session).as_deref() == Some(id);
+        if is_open {
+            self.stop();
+            *lock(&self.shared.session) = None;
+        }
+        // Sent now: a card that closes here does not stop it.
         let params = json!({ "sessionId": id });
-        let link = &self.shared.link;
-        link.request::<Value>("session/delete", params).await?;
-        Ok(())
+        let done = self.shared.link.request::<Value>("session/delete", params);
+        done.await.map(drop)
     }
 
     async fn start_conversation(&self, former: Option<String>) -> Result<Vec<String>, Error> {
@@ -241,8 +246,9 @@ impl<H: Host> LocalAssistant<H> {
             "mcpServers": servers,
             "_meta": { "local-assistant/application": self.options.application },
         });
-        // The program stops the former request: its card must not stay.
-        self.shared.close_card();
+        // Its card must not stay. Told to the program too: if it refuses this opening, the
+        // request would continue.
+        self.stop();
         let shared = self.shared.clone();
         // In its own task: `open` can be called from the card that it closes.
         let opening = tokio::spawn(async move {
@@ -343,7 +349,7 @@ impl<H: Host> LocalAssistant<H> {
         self.online("refuse", json!({})).await
     }
 
-    /// Stops the program: the conversation is erased and the memory is free.
+    /// Stops the program: the memory is free, and a conversation that is not kept is erased.
     pub async fn close(&self) {
         // First the link: a card closed by the end sends nothing.
         self.shared.link.cut();
@@ -567,6 +573,10 @@ fn tell<H: Host>(host: &H, method: &str, mut params: Value) {
         "_local-assistant/forgotten" => {
             let count = params["count"].as_u64().unwrap_or_default();
             host.event(Event::Forgotten { count });
+        }
+        "_local-assistant/not-kept" => {
+            let reason = params["reason"].as_str().unwrap_or_default().to_owned();
+            host.event(Event::NotKept { reason });
         }
         "_local-assistant/online" => {
             let text = |name: &str| params[name].as_str().unwrap_or_default().to_owned();
